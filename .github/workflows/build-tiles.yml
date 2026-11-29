@@ -142,10 +142,14 @@ jobs:
             gh release create tiles-latest $assets --title "Offline tiles (latest: $TAG)" --notes-file notes.md \
               --prerelease --target "$GITHUB_SHA"
           fi
-          # Keep the 7 newest dated releases.
+          # Keep the 7 newest dated releases, and never a release pinned by the app (release-pins.txt):
+          # deleting the pinned world overview broke the signed app build on 29 Nov 2026.
           gh release list --limit 100 --json tagName,createdAt -q \
             '[.[] | select(.tagName | test("^tiles-[0-9]{8}T"))] | sort_by(.createdAt) | reverse | .[7:] | .[].tagName' |
-          while read -r old; do gh release delete "$old" --cleanup-tag -y; done
+          while read -r old; do
+            if grep -qxF "$old" release-pins.txt; then echo "Keeping pinned release $old"; continue; fi
+            gh release delete "$old" --cleanup-tag -y
+          done
           gh release view "$TAG" --json assets -q '.assets[] | "\(.name) \(.size)"'
       - name: Commit catalog to the live branch
         run: |
