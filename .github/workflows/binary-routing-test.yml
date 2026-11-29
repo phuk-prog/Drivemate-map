@@ -1,0 +1,21 @@
+name: DriveMate X binary routing compatibility
+on:
+  pull_request:
+    paths:
+      - 'tools/binary_routing_tile.py'
+      - 'tools/test_binary_routing_tile.py'
+      - 'tools/compile_dmtiles_uk.py'
+      - 'tools/enrich_dmtiles_catalog.py'
+      - 'tools/benchmark_dmtiles_uk.py'
+      - '.github/workflows/binary-routing-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  codec:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tools -p test_binary_routing_tile.py
+      - run: python3 -m py_compile tools/compile_dmtiles_uk.py tools/enrich_dmtiles_catalog.py tools/benchmark_dmtiles_uk.py
+      - run: python3 -m unittest discover -s tools -p test_dmtiles_benchmark.py

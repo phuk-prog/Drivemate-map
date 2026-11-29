@@ -6,6 +6,7 @@ from collections import OrderedDict
 from pathlib import Path
 from verify_uk_graph import sha_file,metres,OfflineRoads
 from compile_dmtiles import key,digest
+from binary_routing_tile import decode
 SAMPLES=[
  ("Sheffield to Leeds",(53.381,-1.470),(53.800,-1.549)),
  ("Sheffield to London",(53.381,-1.470),(51.507,-0.128)),
@@ -28,7 +29,7 @@ class Archive:
         m=self.tiles[k];self.file.seek(m["offset"]);raw=self.file.read(m["bytes"])
         if len(raw)!=m["bytes"] or digest(raw)!=m["sha256"]:raise ValueError("Corrupt tile "+k)
         self.touched.add(k);self.read_bytes+=len(raw)
-        n={n[0]:n for n in json.loads(gzip.decompress(raw))["nodes"]}
+        n={n[0]:n for n in decode(gzip.decompress(raw),self.doc.get("tile_encoding","json"))["nodes"]}
         self.cache[k]=n;self.cache_nodes+=len(n)
         while len(self.cache)>1 and (len(self.cache)>128 or self.cache_nodes>1200000):
             _,old=self.cache.popitem(last=False);self.cache_nodes-=len(old)
