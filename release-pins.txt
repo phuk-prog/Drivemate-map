@@ -1,5 +1,8 @@
 # Releases that DriveMate app builds or installed apps download from. The dated-release clean-up in
 # .github/workflows/build-tiles.yml never deletes a tag listed here (one per line).
 # Remove a tag only once no released app version or app build pins it.
+# tiles-20261125T0353Z: UK map downloaded by installed 2.3.x apps (DriveTileServer.MAP_RELEASE); restored
+#   29 Nov 2026 from tiles-20261125T2359Z, which holds the identical file (same size and SHA-256).
 tiles-20261125T0353Z
+tiles-20261125T2359Z
 tiles-20261129T1314Z

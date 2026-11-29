@@ -146,10 +146,13 @@ jobs:
           # deleting the pinned world overview broke the signed app build on 29 Nov 2026.
           gh release list --limit 100 --json tagName,createdAt -q \
             '[.[] | select(.tagName | test("^tiles-[0-9]{8}T"))] | sort_by(.createdAt) | reverse | .[7:] | .[].tagName' |
+          # This step runs inside out/, so the pin list is read by its full path. Without the list nothing is deleted.
+          pins="$GITHUB_WORKSPACE/release-pins.txt"
+          if [ ! -s "$pins" ]; then echo "::warning::release-pins.txt missing: no old releases deleted"; else
           while read -r old; do
-            if grep -qxF "$old" release-pins.txt; then echo "Keeping pinned release $old"; continue; fi
+            if grep -qxF "$old" "$pins"; then echo "Keeping pinned release $old"; continue; fi
             gh release delete "$old" --cleanup-tag -y
-          done
+          done; fi
           gh release view "$TAG" --json assets -q '.assets[] | "\(.name) \(.size)"'
       - name: Commit catalog to the live branch
         run: |
