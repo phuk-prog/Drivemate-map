@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'tools/binary_routing_tile.py'
+      - 'tools/convert_binary_routing_uk.py'
       - 'tools/test_binary_routing_tile.py'
       - 'tools/compile_dmtiles_uk.py'
       - 'tools/enrich_dmtiles_catalog.py'
@@ -11,6 +12,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   codec:
     runs-on: ubuntu-24.04
@@ -19,3 +21,51 @@ jobs:
       - run: python3 -m unittest discover -s tools -p test_binary_routing_tile.py
       - run: python3 -m py_compile tools/compile_dmtiles_uk.py tools/enrich_dmtiles_catalog.py tools/benchmark_dmtiles_uk.py
       - run: python3 -m unittest discover -s tools -p test_dmtiles_benchmark.py
+
+  national-candidate:
+    if: github.head_ref == 'drivemate-x/binary-routing'
+    needs: codec
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      CANDIDATE: '45458730102'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve previously verified UK engineering candidate
+        run: |
+          set -euo pipefail
+          test "$(gh run view "$CANDIDATE" --json conclusion --jq .conclusion)" = success
+          gh run download "$CANDIDATE" --name UK-DriveMate-routing-tiles-NOT-ROAD-VALIDATED --dir legacy
+      - name: Verify and convert every cell, preserving the graph
+        run: python3 tools/convert_binary_routing_uk.py --manifest legacy/manifest.json --archive legacy/routing.dma --out binary
+      - name: Independently verify legacy directed crossings
+        run: python3 tools/enrich_dmtiles_catalog.py --manifest legacy/manifest.json --archive legacy/routing.dma --out legacy/manifest-enriched.json
+      - name: Compare both formats on identical national journeys
+        run: |
+          set +e
+          python3 tools/benchmark_dmtiles_uk.py --manifest legacy/manifest-enriched.json --archive legacy/routing.dma --report legacy-report.json
+          legacy_status=$?
+          python3 tools/benchmark_dmtiles_uk.py --manifest binary/manifest.json --archive binary/routing.dma --report binary-report.json
+          binary_status=$?
+          echo "Legacy status: $legacy_status; binary status: $binary_status"
+          test "$legacy_status" = 0 && test "$binary_status" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: UK-binary-routing-comparison-NOT-ROAD-VALIDATED
+          path: |
+            binary/manifest.json
+            binary/conversion-report.json
+            legacy-report.json
+            binary-report.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: UK-binary-routing-candidate-NOT-ROAD-VALIDATED
+          path: |
+            binary/manifest.json
+            binary/routing.dma
+          if-no-files-found: error
