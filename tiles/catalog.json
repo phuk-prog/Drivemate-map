@@ -1,14 +1,14 @@
 {
   "attribution": "(c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
   "build_report": "build-report.json",
-  "built_utc": "2026-11-29T13:14:26+00:00",
+  "built_utc": "2026-11-29T14:26:34+00:00",
   "catalog_version": 1,
   "licence": "ODbL-1.0",
   "map_source": "Geofabrik OpenStreetMap UK source in GitHub Releases",
   "name": "drivemate-offline-tiles",
   "notice": "Prototype infrastructure: these tiles are for map display and research only and are NOT approved for real driving guidance.",
-  "release": "tiles-20261129T1314Z",
-  "run_url": "https://github.com/phuk-prog/Drivemate-map/actions/runs/46263391556",
+  "release": "tiles-20261129T1426Z",
+  "run_url": "https://github.com/phuk-prog/Drivemate-map/actions/runs/46271871597",
   "signing": {
     "reason": "No CATALOG_TEST_SIGNING_KEY Actions secret is configured.",
     "status": "UNSIGNED",
@@ -42,7 +42,7 @@
       "tile_entries": 215778,
       "tile_type": "mvt",
       "tileset_attribution": "<a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">&copy; OpenStreetMap contributors</a>",
-      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1314Z/united-kingdom.pmtiles",
+      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1426Z/united-kingdom.pmtiles",
       "vector_layers": [
         "addresses",
         "aerialways",
@@ -97,7 +97,7 @@
       "tile_entries": 96753,
       "tile_type": "mvt",
       "tileset_attribution": "<a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">&copy; OpenStreetMap contributors</a>",
-      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1314Z/england.pmtiles",
+      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1426Z/england.pmtiles",
       "vector_layers": [
         "addresses",
         "aerialways",
@@ -152,7 +152,7 @@
       "tile_entries": 89134,
       "tile_type": "mvt",
       "tileset_attribution": "<a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">&copy; OpenStreetMap contributors</a>",
-      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1314Z/scotland.pmtiles",
+      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1426Z/scotland.pmtiles",
       "vector_layers": [
         "addresses",
         "aerialways",
@@ -207,7 +207,7 @@
       "tile_entries": 17214,
       "tile_type": "mvt",
       "tileset_attribution": "<a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">&copy; OpenStreetMap contributors</a>",
-      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1314Z/wales.pmtiles",
+      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1426Z/wales.pmtiles",
       "vector_layers": [
         "addresses",
         "aerialways",
@@ -262,7 +262,7 @@
       "tile_entries": 11814,
       "tile_type": "mvt",
       "tileset_attribution": "<a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">&copy; OpenStreetMap contributors</a>",
-      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1314Z/northern-ireland.pmtiles",
+      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1426Z/northern-ireland.pmtiles",
       "vector_layers": [
         "addresses",
         "aerialways",
@@ -316,7 +316,7 @@
       "tile_entries": 3399,
       "tile_type": "mvt",
       "tileset_attribution": "<a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">&copy; OpenStreetMap</a>",
-      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1314Z/world-z0-6.pmtiles",
+      "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/tiles-20261129T1426Z/world-z0-6.pmtiles",
       "vector_layers": [
         "boundaries",
         "buildings",
