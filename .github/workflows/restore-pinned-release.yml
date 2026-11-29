@@ -1,0 +1,38 @@
+name: Restore a deleted pinned map release
+
+# One-off repair, run by hand: re-creates a release the app pins from another release that holds the
+# identical file, checked by size and SHA-256 before anything is published. Never overwrites an existing tag.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_TAG: tiles-20261125T2359Z
+      TARGET_TAG: tiles-20261125T0353Z
+      ASSET: united-kingdom.pmtiles
+      SIZE: "1872336554"
+      SHA256: a621614b72a64a677684790ece1e51c4cb0931599764e134b8274970488efbfd
+    steps:
+      - name: Refuse to overwrite
+        run: |
+          if gh release view "$TARGET_TAG" >/dev/null 2>&1; then echo "$TARGET_TAG already exists"; exit 1; fi
+      - name: Download and verify the identical file
+        run: |
+          gh release download "$SOURCE_TAG" --pattern "$ASSET" --dir restore
+          test "$(stat -c %s "restore/$ASSET")" = "$SIZE"
+          echo "$SHA256  restore/$ASSET" | sha256sum -c -
+      - name: Re-create the pinned release
+        run: |
+          printf 'UK offline tiles, restored: identical to %s (size %s, SHA-256 %s).\nPinned by DriveMate 2.3.x (DriveTileServer.MAP_RELEASE). Map data (c) OpenStreetMap contributors, ODbL 1.0.\n' \
+            "$SOURCE_TAG" "$SIZE" "$SHA256" > notes.md
+          gh release create "$TARGET_TAG" "restore/$ASSET" --title "Offline tiles $TARGET_TAG (restored)" --notes-file notes.md --prerelease --target main
