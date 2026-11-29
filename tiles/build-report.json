@@ -1,5 +1,5 @@
 {
-  "builder_fingerprint": "da980d2f575cb7bf70b2f67d77c43bfb87a5e52149ee977749e519dfd45c6c6f",
+  "builder_fingerprint": "ae5a92ab10de0b82945b91d8a75cf3f59ae5065b7f5b8f8d52cb3ab269bf6281",
   "bytes": {
     "england": 1358568755,
     "northern-ireland": 76218035,
@@ -8,11 +8,11 @@
     "wales": 149044292,
     "world": 45147986
   },
-  "run_url": "https://github.com/phuk-prog/Drivemate-map/actions/runs/46271871597",
+  "run_url": "https://github.com/phuk-prog/Drivemate-map/actions/runs/46283949389",
   "runner": {
     "cpus": 4,
-    "mem_total_mib": 15700,
-    "os": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.43"
+    "mem_total_mib": 15983,
+    "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43"
   },
   "schema": {
     "licence": "CC0-1.0",
@@ -25,27 +25,27 @@
   "source_sha256": "21330d0bbbbb22270faf90569daf1a8d0e0e755ff7b8854ee6265d345f0f101c",
   "timings": {
     "extract-england": {
-      "peak_rss_mib": 1141.0,
+      "peak_rss_mib": 1359.7,
       "seconds": 1
     },
     "extract-northern-ireland": {
-      "peak_rss_mib": 119.1,
+      "peak_rss_mib": 119.2,
       "seconds": 0
     },
     "extract-scotland": {
-      "peak_rss_mib": 364.6,
+      "peak_rss_mib": 363.3,
       "seconds": 0
     },
     "extract-wales": {
-      "peak_rss_mib": 153.1,
+      "peak_rss_mib": 156.7,
       "seconds": 1
     },
     "planetiler": {
-      "peak_rss_mib": 7510.6,
-      "seconds": 336
+      "peak_rss_mib": 7411.1,
+      "seconds": 467
     },
     "world": {
-      "peak_rss_mib": 48.5,
+      "peak_rss_mib": 49.3,
       "seconds": 1
     }
   },
