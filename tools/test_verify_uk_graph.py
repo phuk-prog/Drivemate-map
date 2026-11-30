@@ -95,6 +95,28 @@ class VerifyUkGraphTests(unittest.TestCase):
             finally:
                 roads.close()
 
+    def test_destination_skips_unreachable_junction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db=Path(tmp)/"source.db"
+            self.fixture(db)
+            with sqlite3.connect(db) as conn:
+                # 97: exit-only (no edge in). 96: reached only by blocked way 77.
+                conn.execute("INSERT INTO nodes VALUES (97,55.0101,-1.999)")
+                conn.execute("INSERT INTO edges VALUES (97,97,4,31,12,1,'Exit',0)")
+                conn.execute("INSERT INTO nodes VALUES (96,55.0102,-1.999)")
+                conn.execute("INSERT INTO edges VALUES (96,4,96,77,20,2,'Private',0)")
+            roads=v.OfflineRoads(db)
+            try:
+                self.assertEqual(roads.nearest((55.0101,-1.999))[0],97)
+                self.assertEqual(roads.nearest((55.0101,-1.999),require_arrival=True)[0],4)
+                self.assertEqual(roads.nearest((55.0102,-1.999),require_arrival=True)[0],4)
+                result=roads.route((54.990,-2.000),(55.0101,-1.999),max_expansions=100)
+                self.assertTrue(result["ok"],result)
+                self.assertEqual(result["target_node"],4)
+                self.assertIn("origin_snap_m",result)
+            finally:
+                roads.close()
+
     def test_full_gzip_part_and_sqlite_hashes_and_no_partial_replacement(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp)

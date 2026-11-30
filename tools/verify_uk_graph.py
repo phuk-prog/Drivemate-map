@@ -186,7 +186,7 @@ class OfflineRoads:
     def close(self):
         self.db.close()
 
-    def nearest(self,point, require_departure=False):
+    def nearest(self,point, require_departure=False, require_arrival=False):
         delta=SNAP_METRES/111000.0
         lon_delta=delta/max(0.1,math.cos(math.radians(point[0])))
         answer=None
@@ -197,10 +197,20 @@ class OfflineRoads:
                 "AND NOT EXISTS (SELECT 1 FROM blocked b WHERE b.id=n.id)",
                 (point[0]-delta,point[0]+delta,point[1]-lon_delta,point[1]+lon_delta)):
             d=metres(point,(lat,lon))
-            if d<best and (not require_departure or self.outgoing(nid)):
+            if d<best and (not require_departure or self.outgoing(nid)) \
+                    and (not require_arrival or self.arrivable(nid)):
                 answer=(nid,(lat,lon))
                 best=d
         return answer
+
+    def arrivable(self,node):
+        """A destination junction must have a legal car edge into it; otherwise
+        (exit-only, or reached only by a blocked way) A* floods the whole graph."""
+        return self.db.execute(
+            "SELECT 1 FROM edges e WHERE e.dst=? "
+            "AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.id=e.src) "
+            "AND NOT EXISTS(SELECT 1 FROM blocked_ways b WHERE b.id=e.way) LIMIT 1",
+            (node,)).fetchone() is not None
 
     @lru_cache(maxsize=20000)
     def outgoing(self,node):
@@ -236,9 +246,11 @@ class OfflineRoads:
 
     def route(self,start,end,max_expansions=MAX_EXPANSIONS,max_seconds=160):
         origin=self.nearest(start, require_departure=True)
-        target=self.nearest(end)
+        target=self.nearest(end, require_arrival=True)
         if origin is None or target is None:
             return {"ok":False,"reason":"No road node near UK start/end", "expanded":0}
+        snapped={"origin_node":origin[0],"origin_snap_m":round(metres(start,origin[1]),1),
+                 "target_node":target[0],"target_snap_m":round(metres(end,target[1]),1)}
         if origin[0]==target[0]:
             return {"ok":False,"reason":"Same snapped junction","expanded":0}
         queue=[]
@@ -251,7 +263,7 @@ class OfflineRoads:
         started=time.monotonic()
         while queue and expanded<max_expansions:
             if time.monotonic()-started>max_seconds:
-                return {"ok":False,"reason":"Route computation time bound", "expanded":expanded}
+                return {"ok":False,**snapped,"reason":"Route computation time bound", "expanded":expanded}
             f,g,edge_id,node,prev_node,from_way,position,travelled_metres=heapq.heappop(queue)
             if g>best.get(edge_id,math.inf)+1e-7:
                 continue
@@ -262,7 +274,7 @@ class OfflineRoads:
                     path.append(current)
                     current=parents[current]
                 path.reverse()
-                return {"ok":True,"edges":len(path),
+                return {"ok":True,**snapped,"edges":len(path),
                         "distance_km":round(travelled_metres/1000,2),
                         "minutes":round(g/60,1),"expanded":expanded,
                         "elapsed_seconds":round(time.monotonic()-started,2)}
@@ -279,7 +291,7 @@ class OfflineRoads:
                 heuristic=SEARCH_WEIGHT*metres((lat,lon),dest_point)*3.6/160
                 heapq.heappush(queue,(cost+heuristic,cost,eid,to,node,way,
                                       (lat,lon),travelled_metres+length))
-        return {"ok":False,"reason":"Android A* work bound" if expanded>=max_expansions
+        return {"ok":False,**snapped,"reason":"Android A* work bound" if expanded>=max_expansions
                 else "Disconnected/restricted road network","expanded":expanded}
 
     def named_places(self,names):
