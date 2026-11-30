@@ -191,6 +191,7 @@ class OfflineRoads:
         lon_delta=delta/max(0.1,math.cos(math.radians(point[0])))
         answer=None
         best=SNAP_METRES
+        reachable=self.arrivals(point) if require_arrival else None
         for nid,lat,lon in self.db.execute(
                 "SELECT n.id,n.lat,n.lon FROM nodes n "
                 "WHERE n.lat BETWEEN ? AND ? AND n.lon BETWEEN ? AND ? "
@@ -198,19 +199,26 @@ class OfflineRoads:
                 (point[0]-delta,point[0]+delta,point[1]-lon_delta,point[1]+lon_delta)):
             d=metres(point,(lat,lon))
             if d<best and (not require_departure or self.outgoing(nid)) \
-                    and (not require_arrival or self.arrivable(nid)):
+                    and (reachable is None or nid in reachable):
                 answer=(nid,(lat,lon))
                 best=d
         return answer
 
-    def arrivable(self,node):
-        """A destination junction must have a legal car edge into it; otherwise
-        (exit-only, or reached only by a blocked way) A* floods the whole graph."""
-        return self.db.execute(
-            "SELECT 1 FROM edges e WHERE e.dst=? "
-            "AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.id=e.src) "
-            "AND NOT EXISTS(SELECT 1 FROM blocked_ways b WHERE b.id=e.way) LIMIT 1",
-            (node,)).fetchone() is not None
+    ARRIVAL_MARGIN_METRES=1000.0
+
+    def arrivals(self,point):
+        """Nodes near point with a legal car edge into them. Uses only the nodes(lat,lon) and
+        edges(src) indexes (there is no index on edges.dst): every edge leaving a node within the
+        snap box plus a margin. A destination without one (exit-only, or reached only by a blocked
+        way) can never be reached, and A* would flood the graph to its work bound."""
+        delta=(SNAP_METRES+self.ARRIVAL_MARGIN_METRES)/111000.0
+        lon_delta=delta/max(0.1,math.cos(math.radians(point[0])))
+        return {row[0] for row in self.db.execute(
+            "SELECT e.dst FROM nodes n CROSS JOIN edges e ON e.src=n.id "  # CROSS JOIN: nearby nodes first, then idx_edges_from
+            "WHERE n.lat BETWEEN ? AND ? AND n.lon BETWEEN ? AND ? "
+            "AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.id=n.id) "
+            "AND NOT EXISTS(SELECT 1 FROM blocked_ways b WHERE b.id=e.way)",
+            (point[0]-delta,point[0]+delta,point[1]-lon_delta,point[1]+lon_delta))}
 
     @lru_cache(maxsize=20000)
     def outgoing(self,node):

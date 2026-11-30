@@ -110,6 +110,8 @@ class VerifyUkGraphTests(unittest.TestCase):
                 self.assertEqual(roads.nearest((55.0101,-1.999))[0],97)
                 self.assertEqual(roads.nearest((55.0101,-1.999),require_arrival=True)[0],4)
                 self.assertEqual(roads.nearest((55.0102,-1.999),require_arrival=True)[0],4)
+                # Middle of a one-way street (2->3->4) is still a valid destination.
+                self.assertEqual(roads.nearest((55.005,-1.999),require_arrival=True)[0],3)
                 result=roads.route((54.990,-2.000),(55.0101,-1.999),max_expansions=100)
                 self.assertTrue(result["ok"],result)
                 self.assertEqual(result["target_node"],4)
