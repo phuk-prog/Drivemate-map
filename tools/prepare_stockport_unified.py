@@ -8,7 +8,7 @@ TAG="uk-map-20261125T034434Z-2c31f7d0c5c7"
 MANIFEST_SHA="76e19fd9e582b1a0f1dd8231378d41754493f508211ca9953940dea2a1111be0"
 URL="https://github.com/phuk-prog/Drivemate-map/releases/download/"+TAG+"/"
 BBOX="-2.245,53.365,-2.135,53.425"
-REGIONS={"stockport":BBOX,"south-manchester":"-2.335,53.380,-2.235,53.445","south-manchester-stockport-corridor":"-2.295,53.380,-2.150,53.430"}
+REGIONS={"five-ways-birmingham":"-1.945,52.455,-1.890,52.490","stockport":BBOX,"south-manchester":"-2.335,53.380,-2.235,53.445","south-manchester-stockport-corridor":"-2.295,53.380,-2.150,53.430"}
 def open_asset(name):
     return urllib.request.urlopen(urllib.request.Request(URL+name,headers={"User-Agent":"DriveMate-unified-map-QA/1.0","Accept-Encoding":"identity"}),timeout=120)
 def main():
