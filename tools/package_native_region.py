@@ -4,7 +4,9 @@ import argparse, hashlib, json, re, zipfile
 from pathlib import Path
 from verify_unified_geometry import verify
 def sha(b):return hashlib.sha256(b).hexdigest()
-def pack(folder,out,tag):
+STOCKPORT_SOURCE="2c31f7d0c5c7280aee2130f38f7ebabb990626a8f5a208dba3c0279ada6c3164"
+MAX_W,MAX_H=.5001,.3001  # one UK grid cell (0.5 x 0.3 degrees); pilot regions are smaller
+def pack(folder,out,tag,expected_source=STOCKPORT_SOURCE):
     folder=Path(folder);out=Path(out);out.mkdir(parents=True,exist_ok=True)
     raw=(folder/"manifest.json").read_bytes()
     if len(raw)>2_000_000:raise ValueError("manifest too large")
@@ -13,9 +15,9 @@ def pack(folder,out,tag):
     report=verify(folder)
     if report["unmatched_edges"] or report["max_shared_coordinate_deviation_metres"]!=0:raise ValueError("Geometry proof failed")
     source=m["parent_source_sha256"]
-    if source!="2c31f7d0c5c7280aee2130f38f7ebabb990626a8f5a208dba3c0279ada6c3164":raise ValueError("Unexpected source")
+    if not re.fullmatch(r"[0-9a-f]{64}",str(expected_source)) or source!=expected_source:raise ValueError("Unexpected source")
     w,s,e,n=map(float,m["bbox"].split(","))
-    if not(-9<=w<e<=3 and 49<=s<n<=61 and e-w<=.15 and n-s<=.10):raise ValueError("Invalid region")
+    if not(-9<=w<e<=3 and 49<=s<n<=61 and e-w<=MAX_W and n-s<=MAX_H):raise ValueError("Invalid region")
     asset=region+".zip";path=out/asset
     total=len(raw)+sum(t["bytes"] for t in m["tiles"].values())
     if total>150_000_000 or len(m["tiles"])>128:raise ValueError("Pack budget exceeded")

@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Build DriveMate region packs for the whole UK from one exact UK OSM source.
+
+The UK is covered by a fixed grid of base cells (0.5 degrees of longitude by 0.3 of latitude, about 33 km).
+Each base cell is cut from the UK extract; cells with no roads (sea) are skipped, and any cell whose filtered
+data is too big for one pack is split into quarters, again and again, until each piece fits. Every resulting
+piece becomes one pack built exactly as the Stockport pack is (same compiler, geometry proof and packaging),
+so the phone gets the same road data, lane links and camera directions anywhere in the UK.
+
+The work is split into shards (one CI job each); a shard handles every N-th base cell.
+
+  uk_region_packs.py cells --shards 16                       # base cells per shard (JSON)
+  uk_region_packs.py build --pbf uk.osm.pbf --source-tag T --source-sha256 S --tag dmregion-uk-X \\
+                           --shard 3 --shards 16 --out out    # packs and catalog entries for one shard
+"""
+import argparse, json, math, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+UK = (-8.25, 49.85, 1.85, 60.95)          # west, south, east, north
+CELL_LON, CELL_LAT = 0.5, 0.3
+SPLIT_BYTES = 6_000_000                   # filtered PBF above this is split (keeps its XML well under the 160 MB cap)
+MAX_DEPTH = 4                             # a base cell splits into at most 4^4 pieces (about 2 km)
+
+
+def base_cells():
+    """[(id, (w, s, e, n))] for the UK grid, west to east then south to north."""
+    out = []
+    cols = math.ceil((UK[2] - UK[0]) / CELL_LON - 1e-9)
+    rows = math.ceil((UK[3] - UK[1]) / CELL_LAT - 1e-9)
+    for r in range(rows):
+        for c in range(cols):
+            w = round(UK[0] + c * CELL_LON, 4); s = round(UK[1] + r * CELL_LAT, 4)
+            out.append(("uk-%02d-%02d" % (c, r), (w, s, round(w + CELL_LON, 4), round(s + CELL_LAT, 4))))
+    return out
+
+
+def shard_cells(shard, shards):
+    return [cell for i, cell in enumerate(base_cells()) if i % shards == shard]
+
+
+def quarters(cell_id, box):
+    """The four quarters of a cell: id-0 south-west, -1 south-east, -2 north-west, -3 north-east."""
+    w, s, e, n = box
+    mx, my = round((w + e) / 2, 6), round((s + n) / 2, 6)
+    return [(cell_id + "-0", (w, s, mx, my)), (cell_id + "-1", (mx, s, e, my)),
+            (cell_id + "-2", (w, my, mx, n)), (cell_id + "-3", (mx, my, e, n))]
+
+
+def bbox_text(box):
+    return ",".join("%.6f" % v for v in box)
+
+
+def multi_extract(src, cells, folder):
+    """Cut several cells from one file in a single osmium pass. Returns {id: path}."""
+    folder.mkdir(parents=True, exist_ok=True)
+    config = {"directory": str(folder), "extracts": [
+        {"output": cid + ".osm.pbf", "bbox": list(box), "output_format": "pbf"} for cid, box in cells]}
+    cfg = folder / "extracts.json"
+    cfg.write_text(json.dumps(config))
+    subprocess.run(["osmium", "extract", "-c", str(cfg), "-s", "complete_ways", "--overwrite", str(src)], check=True)
+    return {cid: folder / (cid + ".osm.pbf") for cid, _ in cells}
+
+
+def road_ways(pbf):
+    """Number of ways in a filtered file (0 means no roads or map layers: sea)."""
+    out = subprocess.run(["osmium", "fileinfo", "-e", "-g", "data.count.ways", str(pbf)],
+                         check=True, capture_output=True, text=True).stdout.strip()
+    return int(out or 0)
+
+
+def plan(cell_id, box, clip, work, depth, decide):
+    """Leaves [(id, box, clip)] for one cell: skipped when empty, split while too big.
+    decide(clip) -> 'skip' | 'split' | 'build' (osmium in production, a stub in tests)."""
+    verdict = decide(clip, depth)
+    if verdict == "skip":
+        return []
+    if verdict == "build":
+        return [(cell_id, box, clip)]
+    parts = quarters(cell_id, box)
+    clips = multi_extract(clip, parts, work / cell_id)
+    leaves = []
+    for pid, pbox in parts:
+        leaves += plan(pid, pbox, clips[pid], work, depth + 1, decide)
+    return leaves
+
+
+def osmium_decide(clip, depth):
+    from prepare_stockport_unified import filter_clip
+    filtered = clip.with_suffix(".filtered.pbf")
+    filter_clip(clip, filtered)
+    try:
+        if road_ways(filtered) == 0:
+            return "skip"
+        if filtered.stat().st_size > SPLIT_BYTES and depth < MAX_DEPTH:
+            return "split"
+        return "build"
+    finally:
+        filtered.unlink(missing_ok=True)
+
+
+def build(args):
+    from prepare_stockport_unified import build_from_clip
+    from package_native_region import pack
+    out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+    cells = shard_cells(args.shard, args.shards)
+    entries, failures = [], []
+    with tempfile.TemporaryDirectory(prefix="dm-uk-cells-") as tmp:
+        work = Path(tmp)
+        clips = multi_extract(Path(args.pbf), cells, work / "base")
+        for cid, box in cells:
+            for leaf, lbox, lclip in plan(cid, box, clips[cid], work, 0, osmium_decide):
+                region = work / "packs" / leaf
+                try:
+                    build_from_clip(lclip, region, leaf, bbox_text(lbox), args.source_tag, args.source_sha256, "uk-region")
+                    entry = pack(region, out, args.tag, args.source_sha256)
+                    entries.append(entry)
+                except Exception as e:                     # one bad cell must not lose the rest of the UK
+                    failures.append({"id": leaf, "error": str(e)[:300]})
+                    print("::warning::Region %s failed: %s" % (leaf, str(e)[:200]), flush=True)
+                finally:
+                    shutil.rmtree(region, ignore_errors=True)
+                lclip.unlink(missing_ok=True)
+    (out / ("shard-%02d.json" % args.shard)).write_text(json.dumps({"entries": entries, "failures": failures}, indent=1) + "\n")
+    print("Shard %d: %d packs, %d failed" % (args.shard, len(entries), len(failures)), flush=True)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("cells"); c.add_argument("--shards", type=int, default=16)
+    b = sub.add_parser("build")
+    for k in ("--pbf", "--source-tag", "--source-sha256", "--tag", "--out"): b.add_argument(k, required=True)
+    b.add_argument("--shard", type=int, required=True); b.add_argument("--shards", type=int, required=True)
+    a = p.parse_args(argv)
+    if a.cmd == "cells":
+        print(json.dumps({str(i): [cid for cid, _ in shard_cells(i, a.shards)] for i in range(a.shards)}))
+    else:
+        build(a)
+
+
+if __name__ == "__main__":
+    main()

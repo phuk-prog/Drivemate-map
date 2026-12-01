@@ -1,0 +1,238 @@
+name: Daily map refresh (UK region packs + signed catalog)
+
+# Once a day, after the UK source and display tiles have refreshed (uk-map-github.yml, 3x a day), this builds
+# DriveMate region packs for the whole UK from the SAME OSM source as the newest display tiles, publishes them,
+# and publishes a signed catalog.json on the fixed `map-current` release. Phones check that catalog every 12
+# hours, trust it only when its ECDSA P-256 signature matches the key built into the app, and verify every
+# file against its SHA-256. Nothing is published unsigned.
+#
+# Needs one Actions secret: MAP_CATALOG_SIGNING_KEY (PEM, ECDSA P-256 private key).
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even when map-current already matches the newest tiles source
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - 'tools/uk_region_packs.py'
+      - 'tools/test_uk_region_packs.py'
+      - 'tools/map_catalog.py'
+      - 'tools/test_map_catalog.py'
+      - 'tools/prepare_stockport_unified.py'
+      - 'tools/package_native_region.py'
+      - '.github/workflows/daily-map-refresh.yml'
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('daily-map-pr-{0}', github.head_ref) || 'daily-map-refresh' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SHARDS: 16
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet cryptography
+      - run: cd tools && python3 -m unittest test_uk_region_packs test_map_catalog test_dmtiles -v
+
+  # One small pilot cell end to end on pull requests (Stockport's cell quarter), so the real osmium
+  # path is tested without the full UK run.
+  pilot:
+    needs: validate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - name: Restore the newest verified UK source
+        run: python3 tools/uk_restore_for_tiles.py --dest cache
+      - name: Build one cell (south Manchester / Stockport) through the UK grid path
+        run: |
+          python3 - <<'PY'
+          import json, sys, subprocess
+          from pathlib import Path
+          sys.path.insert(0, "tools")
+          import uk_region_packs as uk
+          from prepare_stockport_unified import build_from_clip
+          from package_native_region import pack
+          src = json.load(open("cache/source-release.json"))
+          box = (-2.25, 53.30, -2.0, 53.45)
+          work = Path("work"); work.mkdir()
+          clip = uk.multi_extract(Path("cache/united-kingdom.osm.pbf"), [("uk-pilot", box)], work)["uk-pilot"]
+          print("decision:", uk.osmium_decide(clip, 0))
+          build_from_clip(clip, Path("region"), "uk-pilot", uk.bbox_text(box), src["source_release"], src["source_sha256"], "uk-region")
+          print(json.dumps(pack(Path("region"), Path("candidate"), "dmregion-uk-pilot", src["source_sha256"])))
+          PY
+
+  resolve:
+    needs: validate
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    outputs:
+      build: ${{ steps.r.outputs.build }}
+      stamp: ${{ steps.r.outputs.stamp }}
+      tiles_tag: ${{ steps.r.outputs.tiles_tag }}
+      tiles_bytes: ${{ steps.r.outputs.tiles_bytes }}
+      tiles_sha256: ${{ steps.r.outputs.tiles_sha256 }}
+      source_tag: ${{ steps.r.outputs.source_tag }}
+      source_sha256: ${{ steps.r.outputs.source_sha256 }}
+    steps:
+      - name: Newest display tiles and the OSM source they were built from
+        id: r
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          mkdir t && gh release download tiles-latest --pattern catalog.json --dir t
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, re
+          c = json.load(open("t/catalog.json"))
+          uk = [t for t in c["tilesets"] if t["file"] == "united-kingdom.pmtiles"][0]
+          assert re.fullmatch(r"tiles-\d{8}T\d{4}Z", c["release"]), c["release"]
+          assert re.fullmatch(r"uk-map-\d{8}T\d{6}Z-[a-f0-9]{12}", c["source_release"])
+          assert re.fullmatch(r"[0-9a-f]{64}", c["source_sha256"]) and re.fullmatch(r"[0-9a-f]{64}", uk["sha256"])
+          print("tiles_tag=%s\ntiles_bytes=%d\ntiles_sha256=%s\nsource_tag=%s\nsource_sha256=%s" % (
+              c["release"], uk["bytes"], uk["sha256"], c["source_release"], c["source_sha256"]))
+          PY
+          . <(grep -E '^(tiles_tag|source_sha256)=' "$GITHUB_OUTPUT" | tail -2)
+          echo "stamp=$(date -u +%Y%m%dT%H%MZ)" >> "$GITHUB_OUTPUT"
+          build=true
+          if [ "$FORCE" != "true" ] && gh release download map-current --pattern catalog.json --dir cur 2>/dev/null; then
+            same=$(python3 -c "import json,sys;c=json.load(open('cur/catalog.json'));print(str(c['source']['sha256']=='$source_sha256' and c['tiles']['tag']=='$tiles_tag').lower())")
+            [ "$same" = "true" ] && build=false && echo "map-current already matches $tiles_tag; nothing to do."
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  packs:
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: write          # each shard publishes its own release of packs
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: dmregion-uk-${{ needs.resolve.outputs.stamp }}-s${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - name: Free runner disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Restore the exact UK source of the newest display tiles
+        run: |
+          python3 tools/uk_restore_for_tiles.py --dest cache \
+            --source-tag "${{ needs.resolve.outputs.source_tag }}" --source-sha256 "${{ needs.resolve.outputs.source_sha256 }}"
+      - name: Build this shard's UK cells
+        run: |
+          python3 tools/uk_region_packs.py build --pbf cache/united-kingdom.osm.pbf \
+            --source-tag "${{ needs.resolve.outputs.source_tag }}" --source-sha256 "${{ needs.resolve.outputs.source_sha256 }}" \
+            --tag "$TAG" --shard ${{ matrix.shard }} --shards $SHARDS --out out
+          rm -f cache/united-kingdom.osm.pbf
+      - name: Publish this shard's packs
+        run: |
+          cd out
+          n=$(ls *.zip 2>/dev/null | wc -l)
+          if [ "$n" -gt 0 ]; then
+            {
+              echo "DriveMate UK region packs, shard ${{ matrix.shard }} of $SHARDS ($n packs)."
+              echo "OSM source: ${{ needs.resolve.outputs.source_tag }} (${{ needs.resolve.outputs.source_sha256 }})"
+              echo "Map data (c) OpenStreetMap contributors, ODbL 1.0. Candidate data: not road-validated."
+            } > notes.md
+            gh release create "$TAG" *.zip --title "$TAG" --notes-file notes.md --prerelease --target "$GITHUB_SHA"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uk-shard-${{ matrix.shard }}
+          path: out/shard-*.json
+          if-no-files-found: error
+          retention-days: 7
+
+  catalog:
+    needs: [resolve, packs]
+    if: always() && needs.resolve.outputs.build == 'true' && needs.resolve.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      MAP_CATALOG_SIGNING_KEY: ${{ secrets.MAP_CATALOG_SIGNING_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet cryptography
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: uk-shard-*
+          path: shards
+          merge-multiple: true
+      - name: Build the catalog
+        run: |
+          ls shards
+          python3 - <<'PY'
+          import json, glob
+          bad = sum(len(json.load(open(f))["failures"]) for f in glob.glob("shards/shard-*.json"))
+          ok = sum(len(json.load(open(f))["entries"]) for f in glob.glob("shards/shard-*.json"))
+          print("packs %d, failed cells %d, shards %d" % (ok, bad, len(glob.glob("shards/shard-*.json"))))
+          if ok == 0: raise SystemExit("No packs built")
+          PY
+          python3 tools/map_catalog.py build \
+            --tiles-tag "${{ needs.resolve.outputs.tiles_tag }}" --tiles-asset united-kingdom.pmtiles \
+            --tiles-bytes "${{ needs.resolve.outputs.tiles_bytes }}" --tiles-sha256 "${{ needs.resolve.outputs.tiles_sha256 }}" \
+            --source-tag "${{ needs.resolve.outputs.source_tag }}" --source-sha256 "${{ needs.resolve.outputs.source_sha256 }}" \
+            --regions-tag "dmregion-uk-${{ needs.resolve.outputs.stamp }}" --entries shards --out catalog.json
+      - name: Sign the catalog (never published unsigned)
+        run: |
+          if [ -z "$MAP_CATALOG_SIGNING_KEY" ]; then
+            echo "::error::Add the Actions secret MAP_CATALOG_SIGNING_KEY (ECDSA P-256 private key PEM). Nothing was published."
+            exit 1
+          fi
+          umask 077; printf '%s\n' "$MAP_CATALOG_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          python3 tools/map_catalog.py sign --key "$RUNNER_TEMP/key.pem" catalog.json
+          rm -f "$RUNNER_TEMP/key.pem"
+          python3 tools/map_catalog.py verify --public tools/map-catalog-public.pem catalog.json
+      - name: Publish to map-current
+        run: |
+          {
+            echo "DriveMate signed map catalog (followed by the app; refreshed daily)."
+            echo "Tiles: ${{ needs.resolve.outputs.tiles_tag }} · OSM source: ${{ needs.resolve.outputs.source_tag }}"
+            echo "Built: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "Map data (c) OpenStreetMap contributors, ODbL 1.0. Region packs are candidate data, not road-validated."
+          } > notes.md
+          if gh release view map-current >/dev/null 2>&1; then
+            gh release upload map-current catalog.json catalog.json.sig --clobber
+            gh release edit map-current --notes-file notes.md --prerelease
+          else
+            gh release create map-current catalog.json catalog.json.sig --title "Map catalog (current)" \
+              --notes-file notes.md --prerelease --target "$GITHUB_SHA"
+          fi
+      - name: Keep the region packs of the 3 newest daily builds
+        run: |
+          gh release list --limit 400 --json tagName -q '.[].tagName' | grep -E '^dmregion-uk-[0-9]{8}T[0-9]{4}Z-s[0-9]+$' |
+            sed -E 's/-s[0-9]+$//' | sort -u | sort -r | tail -n +4 > old-stamps.txt || true
+          gh release list --limit 400 --json tagName -q '.[].tagName' | grep -E '^dmregion-uk-[0-9]{8}T[0-9]{4}Z-s[0-9]+$' |
+          while read -r tag; do
+            if grep -qxF "$(echo "$tag" | sed -E 's/-s[0-9]+$//')" old-stamps.txt; then gh release delete "$tag" --cleanup-tag -y; fi
+          done
