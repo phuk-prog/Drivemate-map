@@ -13,6 +13,32 @@ def key(lat,lon):
 def packed(obj):
     return json.dumps(obj,ensure_ascii=False,separators=(",",":"),sort_keys=True).encode()
 def digest(data):return hashlib.sha256(data).hexdigest()
+LANE_VALUES={"","none","left","slight_left","sharp_left","through","right","slight_right","sharp_right","reverse","merge_to_left","merge_to_right"}
+LANE_KEYS=("turn:lanes","turn:lanes:forward","turn:lanes:backward")
+def lane_problem(tags):
+    """Why a way's turn:lanes cannot be trusted (unknown value, or lane count disagreeing with lanes=), or ""."""
+    for k in LANE_KEYS:
+        v=tags.get(k)
+        if v is None:continue
+        lanes=v.split("|")
+        for lane in lanes:
+            if any(part.strip() not in LANE_VALUES for part in lane.split(";")):return "unknown value"
+        count=tags.get({"turn:lanes":"lanes","turn:lanes:forward":"lanes:forward","turn:lanes:backward":"lanes:backward"}[k])
+        if count is not None and count.strip().isdigit() and int(count)!=len(lanes):return "lane count"
+    return ""
+def bearing(a,b):
+    """Initial compass bearing in degrees from (lat,lon) a to b."""
+    la1,lo1,la2,lo2=map(math.radians,(a[0],a[1],b[0],b[1]))
+    y=math.sin(lo2-lo1)*math.cos(la2);x=math.cos(la1)*math.sin(la2)-math.sin(la1)*math.cos(la2)*math.cos(lo2-lo1)
+    return (math.degrees(math.atan2(y,x))+360)%360
+def camera_direction(tags,refs,at,coords):
+    """Degrees a camera faces when mapped as direction=forward/backward on the road it sits on, or None.
+    forward means along the way's drawing order; the phone cannot know that order, so it is resolved here."""
+    d=(tags.get("direction") or "").strip().lower()
+    if d not in ("forward","backward") or len(refs)<2:return None
+    a,b=(at,at+1) if at+1<len(refs) else (at-1,at)
+    deg=bearing(coords[refs[a]],coords[refs[b]])
+    return round((deg+(180 if d=="backward" else 0))%360)
 def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
     if not 0<max_source_bytes<=160_000_000 or Path(source).stat().st_size>max_source_bytes:raise ValueError('Bounded source exceeds limit')
     raw=Path(source).read_bytes()
@@ -42,10 +68,22 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
             if t.get("highway") in ("traffic_signals","crossing","speed_camera") or t.get("traffic_calming"):
                 lat,lon=nodes[i][1:]
                 tile(key(lat,lon)).setdefault("roadside_nodes",[]).append([i,round(lat*SCALE),round(lon*SCALE),t])
+        road_at={}
+        lane_checks={"checked":0,"dropped_unknown_value":0,"dropped_lane_count":0}
         for w in root.findall("way"):
             refs=[int(n.attrib["ref"]) for n in w.findall("nd")]
             if all(i in nodes for i in refs):
-                i=int(w.attrib["id"]);b.way(i,ways[i],[nodes[r] for r in refs])
+                i=int(w.attrib["id"])
+                # Lane tags the app would misread are dropped here, once, instead of being judged on the phone.
+                if any(k in ways[i] for k in LANE_KEYS):
+                    lane_checks["checked"]+=1
+                    why=lane_problem(ways[i])
+                    if why:
+                        ways[i]={k:v for k,v in ways[i].items() if k not in LANE_KEYS}
+                        lane_checks["dropped_unknown_value" if why=="unknown value" else "dropped_lane_count"]+=1
+                if ways[i].get("highway"):
+                    for j,r in enumerate(refs):road_at.setdefault(r,(refs,j))
+                b.way(i,ways[i],[nodes[r] for r in refs])
                 # Geometry section: duplicate only into cells touched by vertices.
                 coords=[[round(nodes[r][1]*SCALE),round(nodes[r][2]*SCALE)] for r in refs]
                 if coords:
@@ -59,6 +97,14 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
                     if ways[i].get("name") and ways[i].get("highway"):
                         mid=refs[len(refs)//2];lat,lon=nodes[mid][1:]
                         tile(key(lat,lon))["places"].append([ways[i]["name"],round(lat*SCALE),round(lon*SCALE),"street"])
+        # Cameras mapped forward/backward get a compass direction (drivemate:direction) from their road.
+        coords={i:(v[1],v[2]) for i,v in nodes.items()}
+        for t_ in tiles.values():
+            for row in t_.get("roadside_nodes",[]):
+                tg=row[3]
+                if tg.get("highway")=="speed_camera" and row[0] in road_at:
+                    refs,at=road_at[row[0]];deg=camera_direction(tg,refs,at,coords)
+                    if deg is not None:tg["drivemate:direction"]=str(deg)
         for r in root.findall("relation"):
             t=tags(r);members=[(m.attrib["role"],m.attrib["type"][0],int(m.attrib["ref"])) for m in r.findall("member")]
             b.turn(t,members)
@@ -99,7 +145,7 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
         catalog[k]={"name":name,"bytes":len(blob),"sha256":digest(blob),"nodes":len(t["nodes"]),"edges":sum(len(n[3]) for n in t["nodes"]),"crossing_ms":crossing}
     manifest={"format":FORMAT,"scope":"pilot","geometry_contract":"way-node-segments-v1","source_sha256":expected_sha,"license":"ODbL-1.0","attribution":"© OpenStreetMap contributors","cell_microdegrees":CELL,"global_rules":global_rules,"tiles":catalog,"road_validated":False,"stats":stats}
     data=packed(manifest);(out/"manifest.json").write_bytes(data)
-    print(json.dumps({"manifest_sha256":digest(data),"tiles":len(catalog),"compressed_tile_bytes":sum(x["bytes"] for x in catalog.values()),"source_bytes":len(raw),"stats":stats}))
+    print(json.dumps({"manifest_sha256":digest(data),"tiles":len(catalog),"compressed_tile_bytes":sum(x["bytes"] for x in catalog.values()),"source_bytes":len(raw),"stats":stats,"lane_checks":lane_checks}))
     return manifest
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--source",required=True);p.add_argument("--sha256",required=True);p.add_argument("--out",required=True);a=p.parse_args();compile_tiles(a.source,a.out,a.sha256)

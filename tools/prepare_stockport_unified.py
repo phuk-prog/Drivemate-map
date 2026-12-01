@@ -4,6 +4,8 @@ import argparse,hashlib,json,os,re,subprocess,sys,tempfile,urllib.request
 from pathlib import Path
 from compile_dmtiles import compile_tiles
 from verify_unified_geometry import verify
+# Same UK source as the UK display tiles pinned by the app (tiles-20261125T0353Z, restored copy of
+# tiles-20261125T2359Z: build-report source_release). Keep the two paired when either is rebuilt.
 TAG="uk-map-20261125T034434Z-2c31f7d0c5c7"
 MANIFEST_SHA="76e19fd9e582b1a0f1dd8231378d41754493f508211ca9953940dea2a1111be0"
 URL="https://github.com/phuk-prog/Drivemate-map/releases/download/"+TAG+"/"
