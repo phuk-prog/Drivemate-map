@@ -1,0 +1,51 @@
+import sys, tempfile, unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import uk_region_packs as uk
+
+
+class UkRegionPacksTest(unittest.TestCase):
+    def test_grid_covers_uk_without_gaps(self):
+        cells = uk.base_cells()
+        self.assertEqual(len(cells), 21 * 37)
+        self.assertEqual(len({c for c, _ in cells}), len(cells))
+        w = min(b[0] for _, b in cells); s = min(b[1] for _, b in cells)
+        e = max(b[2] for _, b in cells); n = max(b[3] for _, b in cells)
+        self.assertLessEqual((w, s), (uk.UK[0], uk.UK[1])); self.assertGreaterEqual((e, n), (uk.UK[2], uk.UK[3]))
+        stockport = [c for c, b in cells if b[0] <= -2.157 < b[2] and b[1] <= 53.409 < b[3]]
+        self.assertEqual(len(stockport), 1)
+
+    def test_shards_partition_the_grid(self):
+        seen = []
+        for i in range(16):
+            seen += [c for c, _ in uk.shard_cells(i, 16)]
+        self.assertEqual(sorted(seen), sorted(c for c, _ in uk.base_cells()))
+
+    def test_quarters_tile_the_parent(self):
+        parts = uk.quarters("uk-01-02", (-2.25, 53.15, -1.75, 53.45))
+        self.assertEqual([p for p, _ in parts], ["uk-01-02-0", "uk-01-02-1", "uk-01-02-2", "uk-01-02-3"])
+        area = sum((b[2] - b[0]) * (b[3] - b[1]) for _, b in parts)
+        self.assertAlmostEqual(area, 0.5 * 0.3)
+
+    def test_plan_skips_sea_and_splits_dense_cells(self):
+        def decide(clip, depth):
+            name = clip.name.split(".")[0]
+            if name == "uk-00-00-1": return "skip"
+            if depth == 0 or name == "uk-00-00-0": return "split"
+            return "build"
+        def fake_extract(src, parts, folder):
+            folder.mkdir(parents=True, exist_ok=True)
+            return {pid: folder / (pid + ".osm.pbf") for pid, _ in parts}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(uk, "multi_extract", fake_extract):
+            leaves = uk.plan("uk-00-00", (0, 0, .5, .3), Path(d, "uk-00-00.osm.pbf"), Path(d), 0, decide)
+        ids = [l[0] for l in leaves]
+        self.assertNotIn("uk-00-00-1", ids)
+        self.assertEqual(ids, ["uk-00-00-0-0", "uk-00-00-0-1", "uk-00-00-0-2", "uk-00-00-0-3", "uk-00-00-2", "uk-00-00-3"])
+        for lid, _, _ in leaves:
+            self.assertRegex(lid, r"^[a-z0-9-]{1,64}$")
+
+
+if __name__ == "__main__":
+    unittest.main()

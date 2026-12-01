@@ -140,3 +140,15 @@ It is **not part of the present GitHub-only solution** and is left disabled.
 **Transient network reliability (22 Nov 2026):** If the Geofabrik checksum endpoint temporarily fails (for example a GitHub runner reporting `Network is unreachable`), the source check now retries that endpoint at most three times, with bounded backoff. A persistently unavailable endpoint fails the check visibly; no unchecked map is published and the last successful Release remains untouched. Invalid checksums are rejected without retries. Network-free unit regressions cover all three cases.
 
 **Automatic recovery across GitHub runners:** A separate `workflow_run` automation retries *only* a failed UK `check-source` job on a fresh runner (up to three total run attempts). It never replays PR jobs, failed tests, or tile publication. Persistent failures stay visibly failed; previously published map Releases and the `live` catalog are preserved.
+
+## Daily UK region packs and the signed map catalog
+
+`.github/workflows/daily-map-refresh.yml` runs every morning (07:23 UTC), after the UK source and display tiles
+have refreshed. From the exact OSM source of the newest display tiles it builds DriveMate region packs for the
+whole UK (`tools/uk_region_packs.py`: a 0.5° × 0.3° grid, sea cells skipped, dense cells split into quarters),
+publishes them as `dmregion-uk-<stamp>-s<shard>` releases (the 3 newest builds are kept), and publishes a signed
+`catalog.json` + `catalog.json.sig` on the fixed `map-current` release (`tools/map_catalog.py`, ECDSA P-256).
+The app checks that catalog every 12 hours, trusts it only when the signature matches the key built into the
+app (`tools/map-catalog-public.pem`), and verifies every download against the catalog's sizes and hashes.
+The private key lives only in the Actions secret `MAP_CATALOG_SIGNING_KEY`; without it nothing is published.
+Routes stay inside one pack; packs are candidate data, not road-validated.

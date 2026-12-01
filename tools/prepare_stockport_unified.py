@@ -13,6 +13,28 @@ BBOX="-2.245,53.365,-2.135,53.425"
 REGIONS={"five-ways-birmingham":"-1.945,52.455,-1.890,52.490","stockport":BBOX,"south-manchester":"-2.335,53.380,-2.235,53.445","south-manchester-stockport-corridor":"-2.295,53.380,-2.150,53.430"}
 def open_asset(name):
     return urllib.request.urlopen(urllib.request.Request(URL+name,headers={"User-Agent":"DriveMate-unified-map-QA/1.0","Accept-Encoding":"identity"}),timeout=120)
+FILTER=["w/highway","w/building","w/waterway","w/natural=water","w/landuse","w/leisure","w/route=ferry","n/amenity","n/tourism","n/highway=motorway_junction,traffic_signals,crossing,speed_camera","n/traffic_calming","n/addr:postcode","r/type=restriction,enforcement"]
+MAX_XML=160_000_000
+def filter_clip(clip,filtered):
+    """The map layers a pack needs, from an extract cut with complete_ways."""
+    subprocess.run(["osmium","tags-filter",str(clip),*FILTER,"-o",str(filtered),"--overwrite"],check=True)
+def build_from_clip(clip,out,region_id,bbox,source_tag,source_sha,scope):
+    """Compile one region pack from an already cut extract (shared by the pilots and the UK grid)."""
+    out=Path(out);out.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="dm-region-") as work:
+        w=Path(work);filtered=w/"filtered.osm.pbf";xml=w/"region.osm"
+        filter_clip(clip,filtered)
+        subprocess.run(["osmium","cat",str(filtered),"-o",str(xml)],check=True)
+        print(region_id,'XML bytes',xml.stat().st_size,flush=True)
+        if xml.stat().st_size>MAX_XML:raise ValueError(region_id+" extract exceeds bounded XML size")
+        digest=hashlib.sha256(xml.read_bytes()).hexdigest()
+        compile_tiles(xml,out,digest,max_source_bytes=MAX_XML)
+    meta=json.loads((out/"manifest.json").read_text())
+    meta.update({"scope":scope,"region_id":region_id,"parent_source_tag":source_tag,"parent_source_sha256":source_sha,"bbox":bbox})
+    (out/"manifest.json").write_text(json.dumps(meta,separators=(",",":"),sort_keys=True))
+    report=verify(out);report["parent_source_tag"]=source_tag;report["parent_source_sha256"]=source_sha;report["bbox"]=bbox
+    (out/"alignment-report.json").write_text(json.dumps(report,indent=2)+"\n")
+    return report
 def main():
     p=argparse.ArgumentParser();p.add_argument("--out",required=True);p.add_argument("--region",choices=sorted(REGIONS),default="stockport");p.add_argument("--signals-out",type=Path);p.add_argument("--roadside-out",type=Path);a=p.parse_args()
     bbox=REGIONS[a.region];out=Path(a.out).resolve();out.mkdir(parents=True,exist_ok=True)
@@ -47,16 +69,6 @@ def main():
             from build_roadside_points import extract as extract_roadside
             extract_roadside(pbf,m["sha256"],a.roadside_out)
         pbf.unlink()
-        subprocess.run(["osmium","tags-filter",str(clip),"w/highway","w/building","w/waterway","w/natural=water","w/landuse","w/leisure","w/route=ferry","n/amenity","n/tourism","n/highway=motorway_junction,traffic_signals,crossing,speed_camera","n/traffic_calming","n/addr:postcode","r/type=restriction,enforcement","-o",str(filtered)],check=True)
-        subprocess.run(["osmium","cat",str(filtered),"-o",str(xml)],check=True)
-        print('Stockport XML bytes',xml.stat().st_size,flush=True)
-        if xml.stat().st_size>160_000_000:raise ValueError("Stockport extract exceeds bounded XML pilot")
-        digest=hashlib.sha256(xml.read_bytes()).hexdigest()
-        compile_tiles(xml,out,digest,max_source_bytes=160_000_000)
-        meta=json.loads((out/"manifest.json").read_text())
-        meta.update({"scope":"stockport-unified-pilot" if a.region=="stockport" else "regional-unified-pilot","region_id":a.region,"parent_source_tag":TAG,"parent_source_sha256":m["sha256"],"bbox":bbox})
-        (out/"manifest.json").write_text(json.dumps(meta,separators=(",",":"),sort_keys=True))
-        report=verify(out);report["parent_source_tag"]=TAG;report["parent_source_sha256"]=m["sha256"];report["bbox"]=bbox
-        (out/"alignment-report.json").write_text(json.dumps(report,indent=2)+"\n")
+        report=build_from_clip(clip,out,a.region,bbox,TAG,m["sha256"],"stockport-unified-pilot" if a.region=="stockport" else "regional-unified-pilot")
         print("UNIFIED_STOCKPORT",json.dumps(report),flush=True)
 if __name__=="__main__":main()

@@ -1,0 +1,51 @@
+import json, sys, tempfile, unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import map_catalog
+
+SRC = "a" * 64
+
+
+def entry(rid, w=-2.2, s=53.3):
+    return {"id": rid, "tag": "dmregion-uk-1", "asset": rid + ".zip", "bytes": 10, "sha256": "b" * 64,
+            "manifestSha256": "c" * 64, "parentSourceSha256": SRC, "bounds": [w, s, w + .496, s + .296],
+            "roadValidated": False}
+
+
+class MapCatalogTest(unittest.TestCase):
+    def build(self, folder, entries):
+        Path(folder, "shard-00.json").write_text(json.dumps({"entries": entries, "failures": []}))
+        out = Path(folder, "catalog.json")
+        map_catalog.main(["build", "--tiles-tag", "tiles-20261201T0100Z", "--tiles-asset", "uk.pmtiles",
+                          "--tiles-bytes", "1872336554", "--tiles-sha256", "d" * 64, "--source-tag", "uk-map-x",
+                          "--source-sha256", SRC, "--regions-tag", "dmregion-uk-1", "--entries", folder, "--out", str(out)])
+        return out
+
+    def test_build_sign_verify_and_tamper(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = self.build(d, [entry("uk-12-11"), entry("uk-12-10")])
+            cat = json.loads(out.read_text())
+            self.assertEqual([r["id"] for r in cat["regions"]], ["uk-12-10", "uk-12-11"])
+            map_catalog.keygen(Path(d, "keys"))
+            priv = Path(d, "keys", "map-catalog-private.pem").read_bytes()
+            pub = Path(d, "keys", "map-catalog-public.pem").read_bytes()
+            sig = map_catalog.sign_bytes(out.read_bytes(), priv)
+            self.assertTrue(map_catalog.verify_bytes(out.read_bytes(), sig, pub))
+            self.assertFalse(map_catalog.verify_bytes(out.read_bytes().replace(b"1872336554", b"1872336555"), sig, pub))
+
+    def test_rejects_region_from_another_source(self):
+        bad = entry("uk-01-01"); bad["parentSourceSha256"] = "e" * 64
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
+            self.build(d, [bad])
+
+    def test_rejects_oversized_or_validated_regions(self):
+        big = entry("uk-01-01"); big["bounds"] = [-2.2, 53.3, -1.0, 53.6]
+        ok = entry("uk-01-02"); ok["roadValidated"] = True
+        for bad in (big, ok):
+            with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
+                self.build(d, [bad])
+
+
+if __name__ == "__main__":
+    unittest.main()
