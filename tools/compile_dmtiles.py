@@ -105,7 +105,7 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
                         ways[i]={k:v for k,v in ways[i].items() if k not in LANE_KEYS}
                         lane_checks["dropped_unknown_value" if why=="unknown value" else "dropped_lane_count"]+=1
                 if ways[i].get("highway"):
-                    for j,r in enumerate(refs):road_at.setdefault(r,(refs,j))
+                    for j,r in enumerate(refs):road_at.setdefault(r,[]).append((refs,j))
                     road_ways.append((i,refs))
                 b.way(i,ways[i],[nodes[r] for r in refs])
                 # Geometry section: duplicate only into cells touched by vertices.
@@ -157,8 +157,11 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
             for row in t_.get("roadside_nodes",[]):
                 tg=row[3]
                 if tg.get("highway")=="speed_camera" and row[0] in road_at:
-                    refs,at=road_at[row[0]];deg=camera_direction(tg,refs,at,coords)
-                    if deg is not None:tg["drivemate:direction"]=str(deg)
+                    associations=road_at[row[0]]
+                    # At junctions, drawing order belongs to several ways. Never pick the first.
+                    if len(associations)==1:
+                        refs,at=associations[0];deg=camera_direction(tg,refs,at,coords)
+                        if deg is not None:tg["drivemate:direction"]=str(deg)
         for r in root.findall("relation"):
             t=tags(r);members=[(m.attrib["role"],m.attrib["type"][0],int(m.attrib["ref"])) for m in r.findall("member")]
             b.turn(t,members)
