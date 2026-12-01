@@ -128,19 +128,28 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
         for wid,refs in road_ways:
             for j,r in enumerate(refs):at_node.setdefault(r,[]).append((wid,refs,j))
         lane_links=0
-        for wid,refs in road_ways:
-            tl=ways[wid].get("turn:lanes:forward") or (ways[wid].get("turn:lanes") if ways[wid].get("oneway") in ("yes","true","1") or not ways[wid].get("turn:lanes:backward") else None)
-            if not tl or len(refs)<2:continue
-            end=refs[-1];incoming=bearing(coords_ll[refs[-2]],coords_ll[end]);exits=[]
-            for other,orefs,j in at_node.get(end,[]):
+        def exits_at(node,wid):
+            out=[]
+            for other,orefs,j in at_node.get(node,[]):
                 if other==wid:continue
                 ow=ways[other];oneway=ow.get("oneway") in ("yes","true","1") or ow.get("junction")=="roundabout"
-                if j+1<len(orefs):exits.append((other,bearing(coords_ll[orefs[j]],coords_ll[orefs[j+1]])))
-                if j>0 and not oneway:exits.append((other,bearing(coords_ll[orefs[j]],coords_ll[orefs[j-1]])))
-            if not exits:continue
+                if j+1<len(orefs):out.append((other,bearing(coords_ll[orefs[j]],coords_ll[orefs[j+1]])))
+                if j>0 and not oneway:out.append((other,bearing(coords_ll[orefs[j]],coords_ll[orefs[j-1]])))
+            return out
+        def link(wid,tl,node,incoming,key_):
+            exits=exits_at(node,wid)
+            if not tl or not exits:return 0
             links=lane_connections(tl,incoming,exits)
-            if any(links):
-                ways[wid]["drivemate:lane_to"]="|".join(";".join(str(x) for x in ids) for ids in links);lane_links+=1
+            if not any(links):return 0
+            ways[wid][key_]="|".join(";".join(str(x) for x in ids) for ids in links);return 1
+        for wid,refs in road_ways:
+            if len(refs)<2:continue
+            w=ways[wid]
+            # Forward: lanes at the road's last node, arriving along its drawing order.
+            fwd=w.get("turn:lanes:forward") or (w.get("turn:lanes") if w.get("oneway") in ("yes","true","1") or not w.get("turn:lanes:backward") else None)
+            lane_links+=link(wid,fwd,refs[-1],bearing(coords_ll[refs[-2]],coords_ll[refs[-1]]),"drivemate:lane_to")
+            # Backward: lanes at the road's first node, arriving against its drawing order.
+            lane_links+=link(wid,w.get("turn:lanes:backward"),refs[0],bearing(coords_ll[refs[1]],coords_ll[refs[0]]),"drivemate:lane_to:backward")
         lane_checks["lane_connections"]=lane_links
         # Cameras mapped forward/backward get a compass direction (drivemate:direction) from their road.
         coords={i:(v[1],v[2]) for i,v in nodes.items()}
