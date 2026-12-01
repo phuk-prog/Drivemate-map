@@ -43,5 +43,15 @@ class LaneConnections(unittest.TestCase):
     def test_unknown_or_unmatched_arrows_get_nothing(self):
         self.assertEqual([[], [20]], lane_connections("sharp_left|through", 0, [(20, 5)]))
 
+from compile_dmtiles import bearing
+
+class BackwardLanes(unittest.TestCase):
+    def test_backward_arrival_heading_is_reversed(self):
+        # A road drawn north (1 -> 2): travelling backward arrives at node 1 heading south.
+        a, b = (53.0, -2.0), (53.001, -2.0)
+        self.assertAlmostEqual(180, bearing(b, a), delta=0.1)
+        # Heading south, an exit to the east is a left turn.
+        self.assertEqual([[30], [20]], lane_connections("left|through", 180, [(30, 90), (20, 180)]))
+
 if __name__ == "__main__":
     unittest.main()
