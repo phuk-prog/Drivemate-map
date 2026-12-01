@@ -52,14 +52,23 @@ def bbox_text(box):
     return ",".join("%.6f" % v for v in box)
 
 
+EXTRACT_BATCH = 6                         # cells per osmium pass: complete_ways keeps per-cell node sets in memory,
+                                          # and ~47 cells at once over the whole UK ran a 16 GB runner out of memory
+
+
+def batches(cells, size=EXTRACT_BATCH):
+    return [cells[i:i + size] for i in range(0, len(cells), size)]
+
+
 def multi_extract(src, cells, folder):
-    """Cut several cells from one file in a single osmium pass. Returns {id: path}."""
+    """Cut cells from one file, a few per osmium pass to bound memory. Returns {id: path}."""
     folder.mkdir(parents=True, exist_ok=True)
-    config = {"directory": str(folder), "extracts": [
-        {"output": cid + ".osm.pbf", "bbox": list(box), "output_format": "pbf"} for cid, box in cells]}
-    cfg = folder / "extracts.json"
-    cfg.write_text(json.dumps(config))
-    subprocess.run(["osmium", "extract", "-c", str(cfg), "-s", "complete_ways", "--overwrite", str(src)], check=True)
+    for n, group in enumerate(batches(list(cells))):
+        config = {"directory": str(folder), "extracts": [
+            {"output": cid + ".osm.pbf", "bbox": list(box), "output_format": "pbf"} for cid, box in group]}
+        cfg = folder / ("extracts-%d.json" % n)
+        cfg.write_text(json.dumps(config))
+        subprocess.run(["osmium", "extract", "-c", str(cfg), "-s", "complete_ways", "--overwrite", str(src)], check=True)
     return {cid: folder / (cid + ".osm.pbf") for cid, _ in cells}
 
 

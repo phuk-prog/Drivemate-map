@@ -23,6 +23,12 @@ class UkRegionPacksTest(unittest.TestCase):
             seen += [c for c, _ in uk.shard_cells(i, 16)]
         self.assertEqual(sorted(seen), sorted(c for c, _ in uk.base_cells()))
 
+    def test_extracts_run_in_small_batches(self):
+        cells = uk.shard_cells(0, 16)
+        groups = uk.batches(cells)
+        self.assertTrue(all(len(g) <= uk.EXTRACT_BATCH for g in groups))
+        self.assertEqual([c for g in groups for c in g], cells)
+
     def test_quarters_tile_the_parent(self):
         parts = uk.quarters("uk-01-02", (-2.25, 53.15, -1.75, 53.45))
         self.assertEqual([p for p, _ in parts], ["uk-01-02-0", "uk-01-02-1", "uk-01-02-2", "uk-01-02-3"])
