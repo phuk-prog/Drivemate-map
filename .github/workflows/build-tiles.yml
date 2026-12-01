@@ -7,12 +7,23 @@ name: Build offline tiles
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      source_tag:
+        description: Exact UK map source tag (uk-map-...) to build from, e.g. the pinned routing pack's source. Blank uses latest.
+        required: false
+        type: string
+      source_sha256:
+        description: Required source digest for source_tag (optional extra check)
+        required: false
+        type: string
   pull_request:
     paths:
       - 'tools/build_tiles.sh'
       - 'tools/preflight_tile_inputs.py'
       - 'tools/test_preflight_tile_inputs.py'
       - 'tools/tile_catalog.py'
+      - 'tools/audit_tile_sizes.py'
+      - 'tools/test_audit_tile_sizes.py'
       - 'tools/uk_restore_for_tiles.py'
       - 'tools/uk_tiles_status.py'
       - 'tiles/**'
@@ -71,10 +82,21 @@ jobs:
       - name: Validate region boundaries and world source before UK build
         run: python3 tools/preflight_tile_inputs.py --config tiles/regions.json --dest work
       - name: Restore and verify complete UK source PBF from GitHub Releases
-        run: python3 tools/uk_restore_for_tiles.py --dest cache
+        # Pinned to one source when asked, so tiles, routing and the Stockport pack share one OSM snapshot.
+        env:
+          SOURCE_TAG: ${{ inputs.source_tag }}
+          SOURCE_SHA: ${{ inputs.source_sha256 }}
+        run: |
+          args=(--dest cache)
+          [ -n "$SOURCE_TAG" ] && args+=(--source-tag "$SOURCE_TAG")
+          [ -n "$SOURCE_SHA" ] && args+=(--source-sha256 "$SOURCE_SHA")
+          python3 tools/uk_restore_for_tiles.py "${args[@]}"
       - name: Build tiles
         run: |
           bash tools/build_tiles.sh
+      - name: Audit tile density against the phone's limits
+        # Reports (as warnings, with z/x/y and the largest layers) every tile the app could not draw in full.
+        run: python3 tools/audit_tile_sizes.py out/*.pmtiles --report out/tile-size-report.json
       - name: Build and sign catalog
         env:
           CATALOG_TEST_SIGNING_KEY: ${{ secrets.CATALOG_TEST_SIGNING_KEY }}
@@ -124,6 +146,7 @@ jobs:
             echo "- Catalog signing: $signed (TEST-ONLY key, NOT FOR PRODUCTION)."
             echo "- Build: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo
+            echo "- OSM source: $(python3 -c 'import json;print(json.load(open("../cache/source-release.json"))["source_release"])')"
             echo "Map data (c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright."
             echo "Not approved for real driving guidance."
             echo
