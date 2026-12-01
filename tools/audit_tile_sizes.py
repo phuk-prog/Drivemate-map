@@ -11,7 +11,7 @@ Standard library only. Usage:
 import argparse, gzip, json, sys, zlib
 from pathlib import Path
 
-MAX_FEATURES = 30000      # keep in step with NativeMvtDecoder.MAX_FEATURES
+MAX_FEATURES = 64000      # keep in step with NativeMvtDecoder.MAX_FEATURES (Drivemate-app 2.3.12)
 MAX_VERTICES = 240000     # keep in step with NativeMvtDecoder.MAX_VERTICES
 NEAR = 0.8                # also report tiles at 80 % of a limit
 
