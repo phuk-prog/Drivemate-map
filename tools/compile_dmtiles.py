@@ -31,6 +31,29 @@ def bearing(a,b):
     la1,lo1,la2,lo2=map(math.radians,(a[0],a[1],b[0],b[1]))
     y=math.sin(lo2-lo1)*math.cos(la2);x=math.cos(la1)*math.sin(la2)-math.sin(la1)*math.cos(la2)*math.cos(lo2-lo1)
     return (math.degrees(math.atan2(y,x))+360)%360
+# Turn angle ranges (degrees, negative = left) for each turn:lanes value.
+LANE_ANGLES={"through":(-35,35),"none":(-35,35),"":(-35,35),"slight_left":(-80,-10),"left":(-160,-35),"sharp_left":(-180,-120),
+             "slight_right":(10,80),"right":(35,160),"sharp_right":(120,180),"merge_to_left":(-35,35),"merge_to_right":(-35,35)}
+def turn_angle(a,b):
+    """Signed turn from heading a to heading b, -180..180 (negative = left)."""
+    return (b-a+540)%360-180
+def lane_connections(turn_lanes,incoming,exits):
+    """For each lane (| separated, ; for several arrows), the exit way ids it leads to.
+    incoming: heading arriving at the junction; exits: [(way_id, heading leaving)]. A lane arrow goes to the exit
+    whose turn is inside that arrow's range and closest to its middle; lanes with no match get no ids."""
+    out=[]
+    for lane in turn_lanes.split("|"):
+        ids=[]
+        for arrow in lane.split(";"):
+            rng=LANE_ANGLES.get(arrow.strip())
+            if not rng:continue
+            mid=(rng[0]+rng[1])/2;best=None
+            for wid,h in exits:
+                t=turn_angle(incoming,h)
+                if rng[0]<=t<=rng[1] and (best is None or abs(t-mid)<best[0]):best=(abs(t-mid),wid)
+            if best and best[1] not in ids:ids.append(best[1])
+        out.append(ids)
+    return out
 def camera_direction(tags,refs,at,coords):
     """Degrees a camera faces when mapped as direction=forward/backward on the road it sits on, or None.
     forward means along the way's drawing order; the phone cannot know that order, so it is resolved here."""
@@ -68,7 +91,7 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
             if t.get("highway") in ("traffic_signals","crossing","speed_camera") or t.get("traffic_calming"):
                 lat,lon=nodes[i][1:]
                 tile(key(lat,lon)).setdefault("roadside_nodes",[]).append([i,round(lat*SCALE),round(lon*SCALE),t])
-        road_at={}
+        road_at={};road_ways=[]
         lane_checks={"checked":0,"dropped_unknown_value":0,"dropped_lane_count":0}
         for w in root.findall("way"):
             refs=[int(n.attrib["ref"]) for n in w.findall("nd")]
@@ -83,6 +106,7 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
                         lane_checks["dropped_unknown_value" if why=="unknown value" else "dropped_lane_count"]+=1
                 if ways[i].get("highway"):
                     for j,r in enumerate(refs):road_at.setdefault(r,(refs,j))
+                    road_ways.append((i,refs))
                 b.way(i,ways[i],[nodes[r] for r in refs])
                 # Geometry section: duplicate only into cells touched by vertices.
                 coords=[[round(nodes[r][1]*SCALE),round(nodes[r][2]*SCALE)] for r in refs]
@@ -97,6 +121,27 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
                     if ways[i].get("name") and ways[i].get("highway"):
                         mid=refs[len(refs)//2];lat,lon=nodes[mid][1:]
                         tile(key(lat,lon))["places"].append([ways[i]["name"],round(lat*SCALE),round(lon*SCALE),"street"])
+        # Lanes at the end of a road: which exit road each lane leads to (drivemate:lane_to, "id;id|id|..."),
+        # so the app recommends exactly the lanes that reach the route's next road.
+        coords_ll={i:(v[1],v[2]) for i,v in nodes.items()}
+        at_node={}
+        for wid,refs in road_ways:
+            for j,r in enumerate(refs):at_node.setdefault(r,[]).append((wid,refs,j))
+        lane_links=0
+        for wid,refs in road_ways:
+            tl=ways[wid].get("turn:lanes:forward") or (ways[wid].get("turn:lanes") if ways[wid].get("oneway") in ("yes","true","1") or not ways[wid].get("turn:lanes:backward") else None)
+            if not tl or len(refs)<2:continue
+            end=refs[-1];incoming=bearing(coords_ll[refs[-2]],coords_ll[end]);exits=[]
+            for other,orefs,j in at_node.get(end,[]):
+                if other==wid:continue
+                ow=ways[other];oneway=ow.get("oneway") in ("yes","true","1") or ow.get("junction")=="roundabout"
+                if j+1<len(orefs):exits.append((other,bearing(coords_ll[orefs[j]],coords_ll[orefs[j+1]])))
+                if j>0 and not oneway:exits.append((other,bearing(coords_ll[orefs[j]],coords_ll[orefs[j-1]])))
+            if not exits:continue
+            links=lane_connections(tl,incoming,exits)
+            if any(links):
+                ways[wid]["drivemate:lane_to"]="|".join(";".join(str(x) for x in ids) for ids in links);lane_links+=1
+        lane_checks["lane_connections"]=lane_links
         # Cameras mapped forward/backward get a compass direction (drivemate:direction) from their road.
         coords={i:(v[1],v[2]) for i,v in nodes.items()}
         for t_ in tiles.values():

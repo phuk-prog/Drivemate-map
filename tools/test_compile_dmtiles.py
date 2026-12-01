@@ -27,5 +27,21 @@ class CameraDirection(unittest.TestCase):
     def test_bearing_east(self):
         self.assertAlmostEqual(90, bearing((53.0, -2.0), (53.0, -1.999)), delta=0.1)
 
+
+from compile_dmtiles import lane_connections, turn_angle
+
+class LaneConnections(unittest.TestCase):
+    def test_turn_angle_sign(self):
+        self.assertEqual(-90, turn_angle(0, 270))
+        self.assertEqual(90, turn_angle(350, 80))
+
+    def test_each_lane_reaches_its_exit(self):
+        # Heading north into a junction: road 10 goes left (west), 20 ahead (north), 30 right (east).
+        exits = [(10, 270), (20, 0), (30, 90)]
+        self.assertEqual([[10, 20], [30]], lane_connections("left;through|right", 0, exits))
+
+    def test_unknown_or_unmatched_arrows_get_nothing(self):
+        self.assertEqual([[], [20]], lane_connections("sharp_left|through", 0, [(20, 5)]))
+
 if __name__ == "__main__":
     unittest.main()
