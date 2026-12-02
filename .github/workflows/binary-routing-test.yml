@@ -8,6 +8,7 @@ on:
       - 'tools/compile_dmtiles_uk.py'
       - 'tools/enrich_dmtiles_catalog.py'
       - 'tools/benchmark_dmtiles_uk.py'
+      - 'tools/test_dmtiles_benchmark.py'
       - '.github/workflows/binary-routing-test.yml'
   workflow_dispatch:
 permissions:
