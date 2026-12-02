@@ -34,6 +34,11 @@ class UkRegionPacksTest(unittest.TestCase):
         self.assertEqual(uk.depth_of("uk-03-04-2-1"), 2)
         self.assertGreater(uk.RETRY_DEPTH, uk.MAX_DEPTH)
 
+    def test_leaf_bbox_cannot_be_read_as_an_option(self):
+        # Western cells start with "-"; passed as "--bbox -2.2,..." argparse reads it as an option.
+        src = Path(uk.__file__).read_text()
+        self.assertIn('"--bbox=" + bbox_text(lbox)', src)
+
     def test_quarters_tile_the_parent(self):
         parts = uk.quarters("uk-01-02", (-2.25, 53.15, -1.75, 53.45))
         self.assertEqual([p for p, _ in parts], ["uk-01-02-0", "uk-01-02-1", "uk-01-02-2", "uk-01-02-3"])
