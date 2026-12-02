@@ -160,7 +160,11 @@ jobs:
               echo "OSM source: ${{ needs.resolve.outputs.source_tag }} (${{ needs.resolve.outputs.source_sha256 }})"
               echo "Map data (c) OpenStreetMap contributors, ODbL 1.0. Candidate data: not road-validated."
             } > notes.md
-            gh release create "$TAG" *.zip --title "$TAG" --notes-file notes.md --prerelease --target "$GITHUB_SHA"
+            gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes-file notes.md --prerelease --target "$GITHUB_SHA"
+            for try in 1 2 3; do   # GitHub's upload storage sometimes answers 404/500; --clobber makes a retry safe
+              gh release upload "$TAG" *.zip --clobber && break
+              [ "$try" = 3 ] && exit 1; sleep $((try * 30))
+            done
           fi
       - uses: actions/upload-artifact@v4
         with:

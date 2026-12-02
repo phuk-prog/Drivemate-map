@@ -34,6 +34,17 @@ class MapCatalogTest(unittest.TestCase):
             self.assertTrue(map_catalog.verify_bytes(out.read_bytes(), sig, pub))
             self.assertFalse(map_catalog.verify_bytes(out.read_bytes().replace(b"1872336554", b"1872336555"), sig, pub))
 
+    def test_signs_with_a_key_pasted_on_one_line_or_with_crlf(self):
+        with tempfile.TemporaryDirectory() as d:
+            map_catalog.keygen(Path(d))
+            pem = Path(d, "map-catalog-private.pem").read_text()
+            pub = Path(d, "map-catalog-public.pem").read_bytes()
+            for pasted in (pem.replace("\n", " "), pem.replace("\n", "\r\n"), '"' + pem.replace("\n", "\\n") + '"', "  " + pem + "\n\n"):
+                sig = map_catalog.sign_bytes(b"catalog", pasted.encode())
+                self.assertTrue(map_catalog.verify_bytes(b"catalog", sig, pub))
+            with self.assertRaises(ValueError):
+                map_catalog.sign_bytes(b"catalog", b"not a key")
+
     def test_rejects_region_from_another_source(self):
         bad = entry("uk-01-01"); bad["parentSourceSha256"] = "e" * 64
         with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
