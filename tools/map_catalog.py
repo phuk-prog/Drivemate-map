@@ -89,6 +89,9 @@ def normalise_pem(raw):
     text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
     text = text.strip().strip('"').strip("'").replace("\\n", "\n").replace("\r", "")
     m = re.search(r"-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----", text, re.S)
+    if not m and re.fullmatch(r"[A-Za-z0-9+/=\s]{100,}", text):
+        # Only the base64 lines were pasted, without the BEGIN/END lines: that is the PKCS#8 body.
+        m = re.match(r"(PRIVATE KEY)(.*)", "PRIVATE KEY" + text, re.S)
     if not m:
         raise ValueError("Signing key has no -----BEGIN ...----- / -----END ...----- lines "
                          "(%d characters, %d lines)" % (len(text), text.count("\n") + 1))

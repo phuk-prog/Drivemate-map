@@ -109,9 +109,44 @@ def osmium_decide(clip, depth):
         filtered.unlink(missing_ok=True)
 
 
+LEAF_MEMORY = 9 * 1024 ** 3               # one pack build may use at most this much (the runner has 16 GB)
+RETRY_DEPTH = 6                           # a pack that runs out of memory is split again, down to this depth
+
+
+def depth_of(leaf_id):
+    return len(leaf_id.split("-")) - 3
+
+
+def _limit_memory():
+    import resource
+    resource.setrlimit(resource.RLIMIT_AS, (LEAF_MEMORY, LEAF_MEMORY))
+
+
+def build_leaf(leaf, lbox, lclip, work, args):
+    """Builds one pack in its own memory-capped process, so a pack that is too dense fails alone (and is
+    split again) instead of starving the runner. Returns ('ok', entry) | ('noroads', None) | ('memory', err)
+    | ('failed', err)."""
+    region = work / "packs" / leaf
+    cmd = [sys.executable, str(Path(__file__).resolve()), "leaf", "--clip", str(lclip), "--region-dir", str(region),
+           "--id", leaf, "--bbox", bbox_text(lbox), "--source-tag", args.source_tag,
+           "--source-sha256", args.source_sha256, "--tag", args.tag, "--out", str(args.out)]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, preexec_fn=_limit_memory, timeout=3600)
+    except subprocess.TimeoutExpired:
+        return "failed", "timed out"
+    finally:
+        shutil.rmtree(region, ignore_errors=True)
+    err = (r.stderr or "")[-600:]
+    if r.returncode == 0:
+        return "ok", json.loads(r.stdout.strip().splitlines()[-1])
+    if "Routable graph empty" in err:
+        return "noroads", None
+    if r.returncode < 0 or "MemoryError" in err or "std::bad_alloc" in err or "Cannot allocate memory" in err:
+        return "memory", err
+    return "failed", err
+
+
 def build(args):
-    from prepare_stockport_unified import build_from_clip
-    from package_native_region import pack
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     cells = shard_cells(args.shard, args.shards)
     entries, failures, skipped = [], [], []
@@ -119,22 +154,34 @@ def build(args):
         work = Path(tmp)
         clips = multi_extract(Path(args.pbf), cells, work / "base")
         for cid, box in cells:
-            for leaf, lbox, lclip in plan(cid, box, clips[cid], work, 0, osmium_decide):
-                region = work / "packs" / leaf
-                try:
-                    build_from_clip(lclip, region, leaf, bbox_text(lbox), args.source_tag, args.source_sha256, "uk-region")
-                    entry = pack(region, out, args.tag, args.source_sha256)
-                    entries.append(entry)
-                except Exception as e:                     # one bad cell must not lose the rest of the UK
-                    if "Routable graph empty" in str(e):   # coast, sea or moor with map layers but no roads
-                        skipped.append(leaf); continue
-                    failures.append({"id": leaf, "error": str(e)[:300]})
-                    print("::warning::Region %s failed: %s" % (leaf, str(e)[:200]), flush=True)
-                finally:
-                    shutil.rmtree(region, ignore_errors=True)
+            queue = plan(cid, box, clips[cid], work, 0, osmium_decide)
+            clips[cid].unlink(missing_ok=True)
+            while queue:
+                leaf, lbox, lclip = queue.pop(0)
+                print("Building %s %s" % (leaf, bbox_text(lbox)), flush=True)
+                state, value = build_leaf(leaf, lbox, lclip, work, args)
+                if state == "memory" and depth_of(leaf) < RETRY_DEPTH:
+                    print("::notice::%s needs too much memory; splitting it" % leaf, flush=True)
+                    parts = quarters(leaf, lbox)
+                    pclips = multi_extract(lclip, parts, work / leaf)
+                    queue = [(pid, pbox, pclips[pid]) for pid, pbox in parts] + queue
+                elif state == "ok":
+                    entries.append(value)
+                elif state == "noroads":                  # coast, sea or moor with map layers but no roads
+                    skipped.append(leaf)
+                else:                                     # one bad cell must not lose the rest of the UK
+                    failures.append({"id": leaf, "error": str(value)[:300]})
+                    print("::warning::Region %s failed: %s" % (leaf, str(value)[-200:]), flush=True)
                 lclip.unlink(missing_ok=True)
     (out / ("shard-%02d.json" % args.shard)).write_text(json.dumps({"entries": entries, "failures": failures, "noRoads": skipped}, indent=1) + "\n")
     print("Shard %d: %d packs, %d without roads, %d failed" % (args.shard, len(entries), len(skipped), len(failures)), flush=True)
+
+
+def leaf(args):
+    from prepare_stockport_unified import build_from_clip
+    from package_native_region import pack
+    build_from_clip(Path(args.clip), Path(args.region_dir), args.id, args.bbox, args.source_tag, args.source_sha256, "uk-region")
+    print(json.dumps(pack(Path(args.region_dir), Path(args.out), args.tag, args.source_sha256)))
 
 
 def main(argv=None):
@@ -144,9 +191,13 @@ def main(argv=None):
     b = sub.add_parser("build")
     for k in ("--pbf", "--source-tag", "--source-sha256", "--tag", "--out"): b.add_argument(k, required=True)
     b.add_argument("--shard", type=int, required=True); b.add_argument("--shards", type=int, required=True)
+    l = sub.add_parser("leaf")
+    for k in ("--clip", "--region-dir", "--id", "--bbox", "--source-tag", "--source-sha256", "--tag", "--out"): l.add_argument(k, required=True)
     a = p.parse_args(argv)
     if a.cmd == "cells":
         print(json.dumps({str(i): [cid for cid, _ in shard_cells(i, a.shards)] for i in range(a.shards)}))
+    elif a.cmd == "leaf":
+        leaf(a)
     else:
         build(a)
 

@@ -42,6 +42,9 @@ class MapCatalogTest(unittest.TestCase):
             for pasted in (pem.replace("\n", " "), pem.replace("\n", "\r\n"), '"' + pem.replace("\n", "\\n") + '"', "  " + pem + "\n\n"):
                 sig = map_catalog.sign_bytes(b"catalog", pasted.encode())
                 self.assertTrue(map_catalog.verify_bytes(b"catalog", sig, pub))
+            body = "\n".join(l for l in pem.splitlines() if l and not l.startswith("-----"))
+            self.assertEqual(len(body), 186)              # what a phone paste of just the key lines looks like
+            self.assertTrue(map_catalog.verify_bytes(b"catalog", map_catalog.sign_bytes(b"catalog", body.encode()), pub))
             with self.assertRaises(ValueError):
                 map_catalog.sign_bytes(b"catalog", b"not a key")
 
