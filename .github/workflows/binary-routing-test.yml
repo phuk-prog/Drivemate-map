@@ -11,6 +11,11 @@ on:
       - 'tools/test_dmtiles_benchmark.py'
       - '.github/workflows/binary-routing-test.yml'
   workflow_dispatch:
+    inputs:
+      candidate_run_id:
+        description: 'Successful nationwide legacy routing compiler run containing the verified archive'
+        required: true
+        type: string
 permissions:
   contents: read
   actions: read
@@ -24,21 +29,27 @@ jobs:
       - run: python3 -m unittest discover -s tools -p test_dmtiles_benchmark.py
 
   national-candidate:
-    if: github.head_ref == 'drivemate-x/binary-routing'
+    if: github.head_ref == 'drivemate-x/binary-routing' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'drivemate-x/binary-routing')
     needs: codec
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      CANDIDATE: '45458730102'
+      CANDIDATE: ${{ inputs.candidate_run_id || vars.DRIVEMATE_NATIONAL_CANDIDATE_RUN_ID || '45458730102' }}
     steps:
       - uses: actions/checkout@v4
       - name: Retrieve previously verified UK engineering candidate
         run: |
           set -euo pipefail
+          [[ "$CANDIDATE" =~ ^[0-9]+$ ]] || { echo "::error::Candidate run ID must be numeric"; exit 1; }
           test "$(gh run view "$CANDIDATE" --json conclusion --jq .conclusion)" = success
-          gh run download "$CANDIDATE" --name UK-DriveMate-routing-tiles-NOT-ROAD-VALIDATED --dir legacy
+          test "$(gh run view "$CANDIDATE" --json workflowName --jq .workflowName)" = "Compile nationwide DriveMate range-addressable routing tiles"
+          if ! gh run download "$CANDIDATE" --name UK-DriveMate-routing-tiles-NOT-ROAD-VALIDATED --dir legacy; then
+            echo "::error::Candidate artifact unavailable. Regenerate the nationwide legacy archive and supply its successful run ID via workflow_dispatch or DRIVEMATE_NATIONAL_CANDIDATE_RUN_ID."
+            exit 1
+          fi
+          test -s legacy/manifest.json && test -s legacy/routing.dma
       - name: Verify and convert every cell, preserving the graph
         run: python3 tools/convert_binary_routing_uk.py --manifest legacy/manifest.json --archive legacy/routing.dma --out binary
       - name: Independently verify legacy directed crossings
