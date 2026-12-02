@@ -96,6 +96,7 @@ jobs:
       source_tag: ${{ steps.r.outputs.source_tag }}
       source_sha256: ${{ steps.r.outputs.source_sha256 }}
     steps:
+      - uses: actions/checkout@v4
       - name: Newest display tiles and the OSM source they were built from
         id: r
         env:
