@@ -254,3 +254,30 @@ jobs:
           while read -r tag; do
             if grep -qxF "$(echo "$tag" | sed -E 's/-s[0-9]+$//')" old-stamps.txt; then gh release delete "$tag" --cleanup-tag -y; fi
           done
+
+  # Self-heal: a failed shard is retried once automatically (the rerun is
+  # attempt 2). If attempt 2 also fails, the run stops and an issue is opened.
+  # Bounded by run_attempt, so it cannot loop.
+  heal:
+    needs: [resolve, packs]
+    if: always() && needs.packs.result == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
+      ATTEMPT: ${{ github.run_attempt }}
+    steps:
+      - name: Retry failed shards once, or report
+        run: |
+          if [ "$ATTEMPT" -lt 2 ]; then
+            echo "Attempt $ATTEMPT: rerunning failed shards once."
+            gh run rerun "$RUN_ID" --failed
+          else
+            echo "Attempt $ATTEMPT also failed; opening an issue."
+            gh issue create --title "Daily map refresh failed twice (run $RUN_ID)" \
+              --body "Shard builds failed on both attempts. See https://github.com/$GH_REPO/actions/runs/$RUN_ID"
+          fi
