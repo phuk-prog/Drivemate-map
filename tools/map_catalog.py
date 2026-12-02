@@ -69,6 +69,12 @@ def build(a):
     for f in sorted(folder.glob("shard-*.json")):
         entries += json.loads(f.read_text()).get("entries", [])
     by_id = {e["id"]: e for e in entries}
+    if a.previous and Path(a.previous).is_file():
+        # A partial run keeps the packs it did not rebuild, as long as they are from this same OSM source.
+        prev = json.loads(Path(a.previous).read_text())
+        for r in prev.get("regions", []):
+            if r.get("parentSourceSha256") == a.source_sha256 and r["id"] not in by_id:
+                by_id[r["id"]] = r
     catalog = {
         "format": FORMAT,
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -140,6 +146,7 @@ def main(argv=None):
     for k in ("--tiles-tag", "--tiles-asset", "--tiles-bytes", "--tiles-sha256", "--source-tag",
               "--source-sha256", "--regions-tag", "--entries", "--out"):
         b.add_argument(k, required=True)
+    b.add_argument("--previous", help="catalog.json of the last publish (kept for sections not rebuilt now)")
     s = sub.add_parser("sign"); s.add_argument("--key", required=True); s.add_argument("catalog")
     v = sub.add_parser("verify"); v.add_argument("--public", required=True); v.add_argument("catalog")
     k = sub.add_parser("keygen"); k.add_argument("--out", required=True)

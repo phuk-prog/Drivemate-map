@@ -88,6 +88,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
     outputs:
       build: ${{ steps.r.outputs.build }}
+      sections: ${{ steps.r.outputs.sections }}
       stamp: ${{ steps.r.outputs.stamp }}
       tiles_tag: ${{ steps.r.outputs.tiles_tag }}
       tiles_bytes: ${{ steps.r.outputs.tiles_bytes }}
@@ -116,8 +117,15 @@ jobs:
           build=true
           if [ "$FORCE" != "true" ] && gh release download map-current --pattern catalog.json --dir cur 2>/dev/null; then
             same=$(python3 -c "import json,sys;c=json.load(open('cur/catalog.json'));print(str(c['source']['sha256']=='$source_sha256' and c['tiles']['tag']=='$tiles_tag').lower())")
-            [ "$same" = "true" ] && build=false && echo "map-current already matches $tiles_tag; nothing to do."
+            [ "$same" = "true" ] && echo "map-current already matches $tiles_tag; building only sections that are missing or stale."
           fi
+          # Plan this run's sections: missing first, then stale; at most 4 per run. Rebuild when any remain.
+          prev=""; [ -f cur/catalog.json ] && prev=cur/catalog.json
+          python3 tools/section_plan.py ${prev:+--catalog $prev} --source-sha256 "$source_sha256" --shards 16 --budget 4 > plan.json
+          sections=$(python3 -c "import json;print(json.dumps(json.load(open('plan.json'))['build']))")
+          complete=$(python3 -c "import json;print(str(json.load(open('plan.json'))['complete']).lower())")
+          [ "$complete" = "true" ] && build=false && echo "All sections current; nothing to build."
+          echo "sections=$sections" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
   packs:
@@ -126,7 +134,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: ${{ fromJSON(needs.resolve.outputs.sections) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     permissions:
@@ -184,6 +192,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       MAP_CATALOG_SIGNING_KEY: ${{ secrets.MAP_CATALOG_SIGNING_KEY }}
+      PREVIOUS: ${{ '1' }}
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m pip install --quiet cryptography
@@ -192,6 +201,9 @@ jobs:
           pattern: uk-shard-*
           path: shards
           merge-multiple: true
+      - name: Keep the packs of the last publish for sections not rebuilt now
+        run: |
+          mkdir -p prev && gh release download map-current --pattern catalog.json --dir prev 2>/dev/null || rm -rf prev
       - name: Build the catalog
         run: |
           ls shards
@@ -206,7 +218,8 @@ jobs:
             --tiles-tag "${{ needs.resolve.outputs.tiles_tag }}" --tiles-asset united-kingdom.pmtiles \
             --tiles-bytes "${{ needs.resolve.outputs.tiles_bytes }}" --tiles-sha256 "${{ needs.resolve.outputs.tiles_sha256 }}" \
             --source-tag "${{ needs.resolve.outputs.source_tag }}" --source-sha256 "${{ needs.resolve.outputs.source_sha256 }}" \
-            --regions-tag "dmregion-uk-${{ needs.resolve.outputs.stamp }}" --entries shards --out catalog.json
+            --regions-tag "dmregion-uk-${{ needs.resolve.outputs.stamp }}" --entries shards --out catalog.json \
+            ${PREVIOUS:+--previous prev/catalog.json}
       - name: Sign the catalog (never published unsigned)
         run: |
           if [ -z "$MAP_CATALOG_SIGNING_KEY" ]; then
