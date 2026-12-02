@@ -83,9 +83,25 @@ def build(a):
     print("Catalog: %d regions, tiles %s" % (len(catalog["regions"]), a.tiles_tag), flush=True)
 
 
+def normalise_pem(raw):
+    """Rebuild a PEM private key pasted through a phone or web form: surrounding quotes or spaces, Windows
+    line ends, literal \\n, or the whole key on one line all become the standard 64-column layout."""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+    text = text.strip().strip('"').strip("'").replace("\\n", "\n").replace("\r", "")
+    m = re.search(r"-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----", text, re.S)
+    if not m:
+        raise ValueError("Signing key has no -----BEGIN ...----- / -----END ...----- lines "
+                         "(%d characters, %d lines)" % (len(text), text.count("\n") + 1))
+    label, body = m.group(1), re.sub(r"\s+", "", m.group(2))
+    if not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", body):
+        raise ValueError("Signing key body is not base64 (%d characters)" % len(body))
+    lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+    return ("-----BEGIN %s-----\n%s\n-----END %s-----\n" % (label, "\n".join(lines), label)).encode()
+
+
 def sign_bytes(data, private_pem):
     hashes, serialization, ec = _crypto()
-    key = serialization.load_pem_private_key(private_pem, password=None)
+    key = serialization.load_pem_private_key(normalise_pem(private_pem), password=None)
     if not isinstance(key, ec.EllipticCurvePrivateKey) or key.curve.name != "secp256r1":
         raise ValueError("Signing key must be ECDSA P-256")
     return base64.b64encode(key.sign(data, ec.ECDSA(hashes.SHA256()))).decode() + "\n"

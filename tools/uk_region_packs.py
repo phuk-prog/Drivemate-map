@@ -114,7 +114,7 @@ def build(args):
     from package_native_region import pack
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     cells = shard_cells(args.shard, args.shards)
-    entries, failures = [], []
+    entries, failures, skipped = [], [], []
     with tempfile.TemporaryDirectory(prefix="dm-uk-cells-") as tmp:
         work = Path(tmp)
         clips = multi_extract(Path(args.pbf), cells, work / "base")
@@ -126,13 +126,15 @@ def build(args):
                     entry = pack(region, out, args.tag, args.source_sha256)
                     entries.append(entry)
                 except Exception as e:                     # one bad cell must not lose the rest of the UK
+                    if "Routable graph empty" in str(e):   # coast, sea or moor with map layers but no roads
+                        skipped.append(leaf); continue
                     failures.append({"id": leaf, "error": str(e)[:300]})
                     print("::warning::Region %s failed: %s" % (leaf, str(e)[:200]), flush=True)
                 finally:
                     shutil.rmtree(region, ignore_errors=True)
                 lclip.unlink(missing_ok=True)
-    (out / ("shard-%02d.json" % args.shard)).write_text(json.dumps({"entries": entries, "failures": failures}, indent=1) + "\n")
-    print("Shard %d: %d packs, %d failed" % (args.shard, len(entries), len(failures)), flush=True)
+    (out / ("shard-%02d.json" % args.shard)).write_text(json.dumps({"entries": entries, "failures": failures, "noRoads": skipped}, indent=1) + "\n")
+    print("Shard %d: %d packs, %d without roads, %d failed" % (args.shard, len(entries), len(skipped), len(failures)), flush=True)
 
 
 def main(argv=None):
