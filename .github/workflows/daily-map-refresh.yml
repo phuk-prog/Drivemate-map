@@ -153,11 +153,14 @@ jobs:
         run: |
           python3 tools/uk_restore_for_tiles.py --dest cache \
             --source-tag "${{ needs.resolve.outputs.source_tag }}" --source-sha256 "${{ needs.resolve.outputs.source_sha256 }}"
+      - name: Fetch learned splits from earlier runs
+        run: |
+          gh release download map-current --pattern uk-hints.json --dir . --clobber 2>/dev/null || echo '{"splitLeaves": []}' > uk-hints.json
       - name: Build this shard's UK cells
         run: |
           python3 tools/uk_region_packs.py build --pbf cache/united-kingdom.osm.pbf \
             --source-tag "${{ needs.resolve.outputs.source_tag }}" --source-sha256 "${{ needs.resolve.outputs.source_sha256 }}" \
-            --tag "$TAG" --shard ${{ matrix.shard }} --shards $SHARDS --out out
+            --tag "$TAG" --shard ${{ matrix.shard }} --shards $SHARDS --out out --hints uk-hints.json
           rm -f cache/united-kingdom.osm.pbf
       - name: Publish this shard's packs
         run: |
@@ -254,6 +257,19 @@ jobs:
           while read -r tag; do
             if grep -qxF "$(echo "$tag" | sed -E 's/-s[0-9]+$//')" old-stamps.txt; then gh release delete "$tag" --cleanup-tag -y; fi
           done
+
+      - name: Save learned splits for the next run
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, glob
+          leaves = set()
+          for f in glob.glob("shards/shard-*.json"):
+              leaves |= set(json.load(open(f)).get("splitLeaves", []))
+          json.dump({"splitLeaves": sorted(leaves)}, open("uk-hints.json", "w"), indent=1)
+          print("learned splits saved: %d" % len(leaves))
+          PY
+          gh release upload map-current uk-hints.json --clobber || echo "::warning::could not save learned splits"
 
   # Self-heal: a failed shard is retried once automatically (the rerun is
   # attempt 2). If attempt 2 also fails, the run stops and an issue is opened.
