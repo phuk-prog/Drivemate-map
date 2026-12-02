@@ -68,17 +68,16 @@ class Archive:
         q=[(0.0,0.0,0,ak,an[0],0,0,0.0)]
         best={0:0.0};parent={};points={0:(ak,an[1]/1e6,an[2]/1e6)};expanded=0
         goal=(bn[1]/1e6,bn[2]/1e6);global_rules=self.doc["global_rules"]
-        reverse={}
-        if all("crossing_ms" in t for t in self.tiles.values()):
-            for k,t in self.tiles.items():
-                for dest,ms in t["crossing_ms"].items():reverse.setdefault(dest,[]).append((k,ms))
-        lower={bk:0};coarse=[(0,bk)]
-        while coarse:
-            cost,k=heapq.heappop(coarse)
-            if cost!=lower[k]:continue
-            for src,ms in reverse.get(k,[]):
-                v=cost+ms
-                if v<lower.get(src,math.inf):lower[src]=v;heapq.heappush(coarse,(v,src))
+        lower=directed_lower_bounds(self.tiles,bk,self.allowed)
+        anchors={"origin_node":an[0],"origin_cell":ak,
+                 "origin_snap_metres":round(metres(start,(an[1]/1e6,an[2]/1e6)),2),
+                 "origin_outgoing_edges":len(an[3]),"target_node":bn[0],"target_cell":bk,
+                 "target_snap_metres":round(metres(finish,goal),2)}
+        if lower is not None and ak not in lower:
+            return {"ok":False,"reason":"Directed cell graph disconnected","expanded":0,
+                    "elapsed_seconds":round(time.monotonic()-began,2),"cells_read":len(self.touched),
+                    "read_bytes":self.read_bytes,**anchors}
+        state_bound=False
         while q and expanded<max_expansions and time.monotonic()-began<max_seconds:
             _,g,eid,k,nid,prev,way,dist=heapq.heappop(q)
             if g>best.get(eid,math.inf)+1e-7:continue
@@ -88,21 +87,45 @@ class Archive:
                 while current:
                     path.append(points[current]);current=parent[current]
                 path.append(points[0]);path.reverse()
-                return {"ok":True,"distance_km":round(dist/1000,3),"seconds":round(g,2),"expanded":expanded,"elapsed_seconds":round(time.monotonic()-began,2),"path":path,"cells_read":len(self.touched),"read_bytes":self.read_bytes,"rss_kib":resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}
+                return {"ok":True,"distance_km":round(dist/1000,3),"seconds":round(g,2),"expanded":expanded,"elapsed_seconds":round(time.monotonic()-began,2),"path":path,"cells_read":len(self.touched),"read_bytes":self.read_bytes,"rss_kib":resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,**anchors}
             expanded+=1
             rules=global_rules.get(str(way),[])+[[r[1],r[2]] for r in n[4] if r[0]==way]
             for edge,to,dest,newway,mm,ms in n[3]:
                 if self.allowed is not None and dest not in self.allowed:continue
+                if lower is not None and dest not in lower:continue
                 if eid and not OfflineRoads.turn_allowed(prev,to,newway,rules):continue
                 cost=g+ms/1000
                 if cost+1e-7>=best.get(edge,math.inf):continue
                 t=self.load(dest).get(to)
                 if t is None:raise ValueError("Broken edge")
-                h=max(metres((t[1]/1e6,t[2]/1e6),goal)*3.6/160,lower.get(dest,0)/1000)
+                h=max(metres((t[1]/1e6,t[2]/1e6),goal)*3.6/160,(lower or {}).get(dest,0)/1000)
                 best[edge]=cost;parent[edge]=eid;points[edge]=(dest,t[1]/1e6,t[2]/1e6)
                 heapq.heappush(q,(cost+h,cost,edge,dest,to,nid,newway,dist+mm/1000))
-            if len(best)>max_expansions*3:break
-        return {"ok":False,"reason":"Disconnected or resource bound","expanded":expanded,"elapsed_seconds":round(time.monotonic()-began,2),"cells_read":len(self.touched),"read_bytes":self.read_bytes}
+            if len(best)>max_expansions*3:
+                state_bound=True;break
+        reason=("Search state bound" if state_bound else "Expansion bound" if expanded>=max_expansions
+                else "Time bound" if time.monotonic()-began>=max_seconds else "Directed road search exhausted")
+        return {"ok":False,"reason":reason,**anchors,"expanded":expanded,"elapsed_seconds":round(time.monotonic()-began,2),"cells_read":len(self.touched),"read_bytes":self.read_bytes}
+def directed_lower_bounds(tiles,target,allowed=None):
+    """Reverse reachability and admissible costs; only prune with complete crossing metadata."""
+    if not all("crossing_ms" in t for t in tiles.values()):
+        return None
+    active=set(tiles) if allowed is None else set(tiles).intersection(allowed)
+    reverse={}
+    for k in active:
+        for dest,ms in tiles[k]["crossing_ms"].items():
+            if dest not in tiles or ms<=0:raise ValueError("Invalid crossing metadata")
+            if dest in active:reverse.setdefault(dest,[]).append((k,ms))
+    if target not in active:return {}
+    lower={target:0};coarse=[(0,target)]
+    while coarse:
+        cost,k=heapq.heappop(coarse)
+        if cost!=lower[k]:continue
+        for src,ms in reverse.get(k,[]):
+            v=cost+ms
+            if v<lower.get(src,math.inf):lower[src]=v;heapq.heappush(coarse,(v,src))
+    return lower
+
 def coverage(tiles,path,radius,budget):
     must={p[0] for p in path};used=sum(tiles[k]["bytes"] for k in must)
     if used>budget:raise ValueError("Mandatory route exceeds cache budget")
