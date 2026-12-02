@@ -128,7 +128,7 @@ def build_leaf(leaf, lbox, lclip, work, args):
     | ('failed', err)."""
     region = work / "packs" / leaf
     cmd = [sys.executable, str(Path(__file__).resolve()), "leaf", "--clip", str(lclip), "--region-dir", str(region),
-           "--id", leaf, "--bbox", bbox_text(lbox), "--source-tag", args.source_tag,
+           "--id", leaf, "--bbox=" + bbox_text(lbox), "--source-tag", args.source_tag,
            "--source-sha256", args.source_sha256, "--tag", args.tag, "--out", str(args.out)]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, preexec_fn=_limit_memory, timeout=3600)
