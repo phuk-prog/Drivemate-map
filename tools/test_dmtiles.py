@@ -1,4 +1,4 @@
-import gzip,hashlib,json,tempfile,unittest
+import gzip,hashlib,json,tempfile,unittest,xml.etree.ElementTree as ET
 from pathlib import Path
 from compile_dmtiles import compile_tiles,key
 ROOT=Path(__file__).resolve().parents[1]
@@ -25,6 +25,34 @@ class Tiles(unittest.TestCase):
                     if e[2]!=k:cross+=1
             self.assertGreater(edges,500);self.assertGreater(cross,0)
             self.assertFalse(m["road_validated"])
+    def test_camera_direction_requires_one_source_way(self):
+        # Public pinned fixture; inject a camera into a road interior, then share it with a crossing way.
+        tree=ET.parse(ROOT/"osm/wells-places-2026-11-19.osm")
+        osm=tree.getroot()
+        refs_by_way=[[int(n.attrib["ref"]) for n in w.findall("nd")] for w in osm.findall("way")
+                     if any(t.attrib=={"k":"highway","v":"residential"} for t in w.findall("tag"))]
+        all_refs=[int(n.attrib["ref"]) for w in osm.findall("way") for n in w.findall("nd")]
+        refs=next(refs for refs in refs_by_way if len(refs)>2 and all_refs.count(refs[1])==1)
+        node=next(n for n in osm.findall("node") if int(n.attrib["id"])==refs[1])
+        ET.SubElement(node,"tag",k="highway",v="speed_camera")
+        ET.SubElement(node,"tag",k="direction",v="forward")
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            def compile_camera(name):
+                src=root/(name+".osm");tree.write(src)
+                out=root/name
+                manifest=compile_tiles(src,out,hashlib.sha256(src.read_bytes()).hexdigest())
+                rows=[row for info in manifest["tiles"].values()
+                      for row in json.loads(gzip.decompress((out/info["name"]).read_bytes())).get("roadside_nodes",[])
+                      if row[0]==refs[1]]
+                self.assertEqual(1,len(rows))
+                return rows[0][3]
+            self.assertIn("drivemate:direction",compile_camera("unique"))
+            way=ET.SubElement(osm,"way",id="999999999999")
+            for ref in (refs[0],refs[1],refs[2]):ET.SubElement(way,"nd",ref=str(ref))
+            ET.SubElement(way,"tag",k="highway",v="service")
+            self.assertNotIn("drivemate:direction",compile_camera("shared"))
+
     def test_bad_source_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(ValueError):compile_tiles(ROOT/"osm/wells-places-2026-11-19.osm",d,"0"*64)
