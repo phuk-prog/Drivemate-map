@@ -146,10 +146,28 @@ def build_leaf(leaf, lbox, lclip, work, args):
     return "failed", err
 
 
+def load_hints(path):
+    """Pack ids that ran out of memory on earlier runs. Missing or unreadable file means no hints."""
+    try:
+        return set(json.loads(Path(path).read_text())["splitLeaves"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
+def merge_hints(*sets):
+    """Union of every run's learned splits, so a pack that once ran out of memory is split up front later."""
+    out = set()
+    for s in sets:
+        out |= set(s)
+    return sorted(out)
+
+
 def build(args):
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     cells = shard_cells(args.shard, args.shards)
     entries, failures, skipped = [], [], []
+    hints = load_hints(args.hints) if getattr(args, "hints", None) else set()
+    learned = set()
     with tempfile.TemporaryDirectory(prefix="dm-uk-cells-") as tmp:
         work = Path(tmp)
         clips = multi_extract(Path(args.pbf), cells, work / "base")
@@ -158,10 +176,18 @@ def build(args):
             clips[cid].unlink(missing_ok=True)
             while queue:
                 leaf, lbox, lclip = queue.pop(0)
+                if leaf in hints and depth_of(leaf) < RETRY_DEPTH:      # known too dense: split without trying
+                    print("::notice::%s split up front (hint from an earlier run)" % leaf, flush=True)
+                    parts = quarters(leaf, lbox)
+                    pclips = multi_extract(lclip, parts, work / leaf)
+                    queue = [(pid, pbox, pclips[pid]) for pid, pbox in parts] + queue
+                    lclip.unlink(missing_ok=True)
+                    continue
                 print("Building %s %s" % (leaf, bbox_text(lbox)), flush=True)
                 state, value = build_leaf(leaf, lbox, lclip, work, args)
                 if state == "memory" and depth_of(leaf) < RETRY_DEPTH:
                     print("::notice::%s needs too much memory; splitting it" % leaf, flush=True)
+                    learned.add(leaf)
                     parts = quarters(leaf, lbox)
                     pclips = multi_extract(lclip, parts, work / leaf)
                     queue = [(pid, pbox, pclips[pid]) for pid, pbox in parts] + queue
@@ -173,7 +199,8 @@ def build(args):
                     failures.append({"id": leaf, "error": str(value)[:300]})
                     print("::warning::Region %s failed: %s" % (leaf, str(value)[-200:]), flush=True)
                 lclip.unlink(missing_ok=True)
-    (out / ("shard-%02d.json" % args.shard)).write_text(json.dumps({"entries": entries, "failures": failures, "noRoads": skipped}, indent=1) + "\n")
+    (out / ("shard-%02d.json" % args.shard)).write_text(json.dumps({"entries": entries, "failures": failures, "noRoads": skipped,
+                                                                    "splitLeaves": merge_hints(hints, learned)}, indent=1) + "\n")
     print("Shard %d: %d packs, %d without roads, %d failed" % (args.shard, len(entries), len(skipped), len(failures)), flush=True)
 
 
@@ -190,6 +217,7 @@ def main(argv=None):
     c = sub.add_parser("cells"); c.add_argument("--shards", type=int, default=16)
     b = sub.add_parser("build")
     for k in ("--pbf", "--source-tag", "--source-sha256", "--tag", "--out"): b.add_argument(k, required=True)
+    b.add_argument("--hints", default=None, help="JSON file of pack ids that ran out of memory before")
     b.add_argument("--shard", type=int, required=True); b.add_argument("--shards", type=int, required=True)
     l = sub.add_parser("leaf")
     for k in ("--clip", "--region-dir", "--id", "--bbox", "--source-tag", "--source-sha256", "--tag", "--out"): l.add_argument(k, required=True)

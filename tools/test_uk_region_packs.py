@@ -65,3 +65,24 @@ class UkRegionPacksTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LearnedSplitTests(unittest.TestCase):
+    def test_missing_hints_file_means_none(self):
+        import uk_region_packs as uk
+        self.assertEqual(uk.load_hints("/nonexistent/hints.json"), set())
+
+    def test_hints_round_trip(self):
+        import json, tempfile, uk_region_packs as uk
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"splitLeaves": ["uk-1-2-0", "uk-1-2-0-1"]}, f)
+        self.assertEqual(uk.load_hints(f.name), {"uk-1-2-0", "uk-1-2-0-1"})
+
+    def test_merge_is_union_and_sorted(self):
+        import uk_region_packs as uk
+        self.assertEqual(uk.merge_hints({"b"}, {"a", "b"}), ["a", "b"])
+
+    def test_depth_counts_split_levels(self):
+        import uk_region_packs as uk
+        self.assertEqual(uk.depth_of("uk-1-2"), 0)
+        self.assertEqual(uk.depth_of("uk-1-2-0-1"), 2)
