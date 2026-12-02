@@ -29,6 +29,11 @@ class UkRegionPacksTest(unittest.TestCase):
         self.assertTrue(all(len(g) <= uk.EXTRACT_BATCH for g in groups))
         self.assertEqual([c for g in groups for c in g], cells)
 
+    def test_depth_and_memory_retry_limit(self):
+        self.assertEqual(uk.depth_of("uk-03-04"), 0)
+        self.assertEqual(uk.depth_of("uk-03-04-2-1"), 2)
+        self.assertGreater(uk.RETRY_DEPTH, uk.MAX_DEPTH)
+
     def test_quarters_tile_the_parent(self):
         parts = uk.quarters("uk-01-02", (-2.25, 53.15, -1.75, 53.45))
         self.assertEqual([p for p, _ in parts], ["uk-01-02-0", "uk-01-02-1", "uk-01-02-2", "uk-01-02-3"])
