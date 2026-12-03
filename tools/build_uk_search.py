@@ -56,10 +56,11 @@ def row(feature):
             ('place', 'highway', 'amenity', 'shop', 'tourism', 'leisure', 'public_transport', 'railway')):
         return None
     city = tags.get('addr:city') or tags.get('addr:town') or tags.get('addr:suburb', '')
-    detail = ' · '.join(v for v in (name if address and name != address else '', city, postcode, 'Mapped location') if v)
+    detail = ' · '.join(v for v in (name if address and name != address else '', city, postcode) if v)
     tokens = normalize(' '.join((label, name, street, city, postcode)))
     if postcode:
         tokens += ' ' + normalize(postcode).replace(' ', '')
+    tokens = ' '.join(dict.fromkeys(tokens.split()))
     return (label, detail, *point, tokens)
 
 
@@ -71,26 +72,49 @@ def build(features, database, source_sha):
         db.executescript('''PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
           CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
           CREATE TABLE place(id INTEGER PRIMARY KEY,label TEXT NOT NULL,detail TEXT NOT NULL,
-            lat REAL NOT NULL,lon REAL NOT NULL,tokens TEXT NOT NULL);
-          CREATE VIRTUAL TABLE search USING fts4(tokens,content='place',tokenize=unicode61);
+            lat REAL NOT NULL,lon REAL NOT NULL);
+          CREATE VIRTUAL TABLE search USING fts4(tokens,content='',tokenize=unicode61);
         ''')
         count = 0
+        seen = set()
         for feature in features:
             item = row(feature)
             if item is not None:
-                db.execute('INSERT INTO place(label,detail,lat,lon,tokens) VALUES(?,?,?,?,?)', item)
+                tags = feature.get('properties', {})
+                # A postcode-only object denotes the postcode location, not an individual address.
+                # Repeated segments of one named street share an index entry within a ~150 m cell.
+                postcode_only = not (tags.get('addr:housenumber') or tags.get('addr:housename') or tags.get('name') or tags.get('addr:street'))
+                street_only = 'highway' in tags and not any(k.startswith('addr:') for k in tags)
+                if postcode_only or street_only:
+                    key = ('postcode', normalize(item[0]).replace(' ', '')) if postcode_only else ('street', normalize(item[0]), round(item[2] * 700), round(item[3] * 400))
+                    if key in seen:
+                        continue
+                    seen.add(key)
                 count += 1
+                db.execute('INSERT INTO place(id,label,detail,lat,lon) VALUES(?,?,?,?,?)', (count, *item[:4]))
+                db.execute('INSERT INTO search(docid,tokens) VALUES(?,?)', (count, item[4]))
                 if count % 50000 == 0:
                     db.commit()
+                    print('UK search indexed rows', count, 'bytes', Path(database).stat().st_size, flush=True)
                     if Path(database).stat().st_size > MAX_DB:
-                        raise ValueError('National search database exceeds size budget')
-        db.execute('INSERT INTO search(docid,tokens) SELECT id,tokens FROM place')
+                        raise ValueError('National search database exceeds size budget at ' + str(count) + ' mapped rows')
         db.execute("INSERT INTO search(search) VALUES('optimize')")
         db.executemany('INSERT INTO meta VALUES(?,?)', [('format', FORMAT), ('source_sha256', source_sha),
             ('attribution', ATTRIBUTION), ('coverage', 'United Kingdom: mapped OSM entries; not every address or postcode'), ('rows', str(count))])
         db.commit()
-        if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-            raise ValueError('Search database integrity failure')
+        errors = [r[0] for r in db.execute('PRAGMA integrity_check')]
+        # SQLite 3.44+ incorrectly asks a contentless FTS4 index for original text.
+        # https://sqlite.org/bugs/info/442c6e4a5af8adc63c91e5eebb980e7405d8f859538f4897231e7b5617e13be8
+        known = 'unable to validate the inverted index for FTS4 table main.search: SQL logic error'
+        if errors != ['ok']:
+            if errors != [known]:
+                raise ValueError('Search database integrity failure: ' + str(errors))
+            # Still verify every real table, including every FTS index shadow table.
+            tables = db.execute("SELECT name FROM sqlite_master WHERE type='table' AND sql NOT LIKE 'CREATE VIRTUAL%'").fetchall()
+            for (table,) in tables:
+                safe = table.replace('"', '""')
+                if db.execute('PRAGMA integrity_check("' + safe + '")').fetchall() != [('ok',)]:
+                    raise ValueError('Search storage integrity failure: ' + table)
         return count
     finally:
         db.close()

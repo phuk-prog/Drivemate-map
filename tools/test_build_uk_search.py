@@ -36,6 +36,22 @@ class UkSearchTest(unittest.TestCase):
         self.assertIn('stryd eglwys', item[-1])
         self.assertNotIn('entrance', item[1])
 
+    def test_compaction_retains_distinct_addresses(self):
+        street = {'properties': {'name': 'Example Road', 'highway': 'residential'},
+                  'geometry': {'type': 'Point', 'coordinates': [-2.1, 53.4]}}
+        postcode = {'properties': {'addr:postcode': 'ZZ1 1ZZ'},
+                    'geometry': {'type': 'Point', 'coordinates': [-2.1, 53.4]}}
+        first = feature('Example Road', 'ZZ1 1ZZ', 53.4, -2.1)
+        second = feature('Example Road', 'ZZ1 1ZZ', 53.4002, -2.1)
+        second['properties']['addr:housenumber'] = '14'
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'search.db'
+            self.assertEqual(4, build([street, street, postcode, postcode, first, second], path, 'a' * 64))
+            with sqlite3.connect(path) as db:
+                self.assertEqual(2, db.execute("SELECT count(*) FROM place WHERE label IN ('12 Example Road','14 Example Road')").fetchone()[0])
+                self.assertEqual(4, len(db.execute("SELECT docid FROM search WHERE tokens MATCH ?", ('example* OR zz11zz*',)).fetchall()))
+                self.assertNotIn('tokens', [r[1] for r in db.execute('PRAGMA table_info(place)')])
+
     def test_bad_source_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(ValueError):
