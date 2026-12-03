@@ -52,6 +52,12 @@ class UkSearchTest(unittest.TestCase):
                 self.assertEqual(4, len(db.execute("SELECT docid FROM search WHERE tokens MATCH ?", ('example* OR zz11zz*',)).fetchall()))
                 self.assertNotIn('tokens', [r[1] for r in db.execute('PRAGMA table_info(place)')])
 
+    def test_addr_place_is_not_coalesced_as_a_postcode(self):
+        rows = [{'properties': {'addr:place': 'Common Village', 'addr:postcode': code},
+                 'geometry': {'coordinates': [lon, 53.4]}} for code, lon in [('ZZ1 1AA', -2.1), ('ZZ2 1AA', -3.1)]]
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(2, build(rows, Path(temp) / 'search.db', 'a' * 64))
+
     def test_bad_source_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(ValueError):

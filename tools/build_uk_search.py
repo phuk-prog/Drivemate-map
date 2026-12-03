@@ -83,7 +83,7 @@ def build(features, database, source_sha):
                 tags = feature.get('properties', {})
                 # A postcode-only object denotes the postcode location, not an individual address.
                 # Repeated segments of one named street share an index entry within a ~150 m cell.
-                postcode_only = not (tags.get('addr:housenumber') or tags.get('addr:housename') or tags.get('name') or tags.get('addr:street'))
+                postcode_only = not (tags.get('addr:housenumber') or tags.get('addr:housename') or tags.get('name') or tags.get('addr:street') or tags.get('addr:place'))
                 street_only = 'highway' in tags and not any(k.startswith('addr:') for k in tags)
                 if postcode_only or street_only:
                     key = ('postcode', normalize(item[0]).replace(' ', '')) if postcode_only else ('street', normalize(item[0]), round(item[2] * 700), round(item[3] * 400))
