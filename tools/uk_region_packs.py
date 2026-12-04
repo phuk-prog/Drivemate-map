@@ -13,7 +13,7 @@ The work is split into shards (one CI job each); a shard handles every N-th base
   uk_region_packs.py build --pbf uk.osm.pbf --source-tag T --source-sha256 S --tag dmregion-uk-X \\
                            --shard 3 --shards 16 --out out    # packs and catalog entries for one shard
 """
-import argparse, json, math, shutil, subprocess, sys, tempfile
+import argparse, hashlib, json, math, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -136,12 +136,13 @@ def build_leaf(leaf, lbox, lclip, work, args):
         return "failed", "timed out"
     finally:
         shutil.rmtree(region, ignore_errors=True)
-    err = (r.stderr or "")[-600:]
+    full_error = r.stderr or ""
+    err = full_error if len(full_error)<=1600 else full_error[:800]+"\n…\n"+full_error[-800:]
     if r.returncode == 0:
         return "ok", json.loads(r.stdout.strip().splitlines()[-1])
-    if "Routable graph empty" in err:
+    if "Routable graph empty" in full_error:
         return "noroads", None
-    if r.returncode < 0 or "MemoryError" in err or "std::bad_alloc" in err or "Cannot allocate memory" in err:
+    if r.returncode in (-9,137) or any(marker in full_error for marker in ("MemoryError","std::bad_alloc","Cannot allocate memory")):
         return "memory", err
     return "failed", err
 
@@ -162,20 +163,80 @@ def merge_hints(*sets):
     return sorted(out)
 
 
+def builder_fingerprint():
+    digest=hashlib.sha256()
+    for path in sorted(Path(__file__).parent.glob("*.py")):
+        if path.name.startswith("test_"):continue
+        digest.update(path.name.encode());digest.update(b"\0");digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def resume_checkpoint(out,args):
+    """Reuse only complete local pack files from the exact source, builder and shard identity."""
+    path=out/("shard-%02d.json"%args.shard)
+    if not getattr(args,"resume",False) or not path.is_file():return {},set(),set()
+    if path.stat().st_size>8000000:raise ValueError("Resume report too large")
+    report=json.loads(path.read_text())
+    expected={"sourceSha256":args.source_sha256,"tag":args.tag,"shard":args.shard,"shards":args.shards,"builderSha256":builder_fingerprint()}
+    if any(report.get(k)!=v for k,v in expected.items()):raise ValueError("Resume source/builder/shard identity mismatch")
+    roots={cell for cell,_ in shard_cells(args.shard,args.shards)}
+    def allowed(rid):
+        return isinstance(rid,str) and re.fullmatch(r"uk-[0-9]{2}-[0-9]{2}(?:-[0-3]){0,6}",rid) and "-".join(rid.split("-")[:3]) in roots
+    entries={}
+    for entry in report.get("entries",[]):
+        rid=entry.get("id")
+        if (not allowed(rid) or rid in entries or entry.get("asset")!=rid+".zip" or entry.get("tag")!=args.tag
+                or entry.get("parentSourceSha256")!=args.source_sha256 or type(entry.get("bytes")) is not int
+                or not 0<entry["bytes"]<=160000000 or not re.fullmatch(r"[a-f0-9]{64}",entry.get("sha256", ""))):
+            raise ValueError("Invalid resume entry")
+        pack=out/entry["asset"]
+        if not pack.is_file() or pack.stat().st_size!=entry["bytes"]:raise ValueError("Resume pack missing or wrong size")
+        digest=hashlib.sha256()
+        with pack.open("rb") as stream:
+            for block in iter(lambda:stream.read(1024*1024),b""):digest.update(block)
+        if digest.hexdigest()!=entry["sha256"]:raise ValueError("Resume pack checksum mismatch")
+        with zipfile.ZipFile(pack) as archive:
+            info=archive.getinfo("manifest.json")
+            if info.file_size>2000000:raise ValueError("Resume manifest too large")
+            raw=archive.read(info);manifest=json.loads(raw)
+        if (hashlib.sha256(raw).hexdigest()!=entry.get("manifestSha256") or manifest.get("region_id")!=rid
+                or manifest.get("parent_source_sha256")!=args.source_sha256):raise ValueError("Resume manifest identity mismatch")
+        entries[rid]=entry
+    skipped=set(report.get("noRoads",[]));hints=set(report.get("splitLeaves",[]))
+    if not all(allowed(rid) for rid in skipped|hints) or skipped&entries.keys():raise ValueError("Invalid resume cell ids")
+    return entries,skipped,hints
+
+
 def build(args):
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     cells = shard_cells(args.shard, args.shards)
-    entries, failures, skipped = [], [], []
+    restored,restored_empty,old_hints=resume_checkpoint(out,args)
+    entries, failures, skipped = list(restored.values()), [], sorted(restored_empty)
     hints = load_hints(args.hints) if getattr(args, "hints", None) else set()
+    hints |= old_hints
     learned = set()
+    fingerprint=builder_fingerprint()
+    def checkpoint(complete=False):
+        report={"entries":entries,"failures":failures,"noRoads":skipped,"splitLeaves":merge_hints(hints,learned),
+                "sourceSha256":args.source_sha256,"tag":args.tag,"shard":args.shard,"shards":args.shards,
+                "builderSha256":fingerprint,"complete":complete}
+        target=out/("shard-%02d.json"%args.shard);stage=target.with_suffix(".tmp")
+        stage.write_text(json.dumps(report,indent=1)+"\n");stage.replace(target)
+    checkpoint()
     with tempfile.TemporaryDirectory(prefix="dm-uk-cells-") as tmp:
         work = Path(tmp)
         clips = multi_extract(Path(args.pbf), cells, work / "base")
         for cid, box in cells:
-            queue = plan(cid, box, clips[cid], work, 0, osmium_decide)
+            if cid in restored or cid in restored_empty:
+                clips[cid].unlink(missing_ok=True);continue
+            try:queue = plan(cid, box, clips[cid], work, 0, osmium_decide)
+            except (OSError,ValueError,subprocess.SubprocessError) as error:
+                failures.append({"id":cid,"error":str(error)[:300]});checkpoint();clips[cid].unlink(missing_ok=True);continue
             clips[cid].unlink(missing_ok=True)
             while queue:
                 leaf, lbox, lclip = queue.pop(0)
+                if leaf in restored or leaf in restored_empty:
+                    lclip.unlink(missing_ok=True);continue
                 if leaf in hints and depth_of(leaf) < RETRY_DEPTH:      # known too dense: split without trying
                     print("::notice::%s split up front (hint from an earlier run)" % leaf, flush=True)
                     parts = quarters(leaf, lbox)
@@ -198,9 +259,9 @@ def build(args):
                 else:                                     # one bad cell must not lose the rest of the UK
                     failures.append({"id": leaf, "error": str(value)[:300]})
                     print("::warning::Region %s failed: %s" % (leaf, str(value)[-200:]), flush=True)
+                checkpoint()
                 lclip.unlink(missing_ok=True)
-    (out / ("shard-%02d.json" % args.shard)).write_text(json.dumps({"entries": entries, "failures": failures, "noRoads": skipped,
-                                                                    "splitLeaves": merge_hints(hints, learned)}, indent=1) + "\n")
+    checkpoint(complete=True)
     print("Shard %d: %d packs, %d without roads, %d failed" % (args.shard, len(entries), len(skipped), len(failures)), flush=True)
 
 
@@ -217,6 +278,7 @@ def main(argv=None):
     c = sub.add_parser("cells"); c.add_argument("--shards", type=int, default=16)
     b = sub.add_parser("build")
     for k in ("--pbf", "--source-tag", "--source-sha256", "--tag", "--out"): b.add_argument(k, required=True)
+    b.add_argument("--resume",action="store_true",help="Reuse verified completed packs in --out from the exact same source/builder/shard")
     b.add_argument("--hints", default=None, help="JSON file of pack ids that ran out of memory before")
     b.add_argument("--shard", type=int, required=True); b.add_argument("--shards", type=int, required=True)
     l = sub.add_parser("leaf")

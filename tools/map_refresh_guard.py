@@ -27,6 +27,8 @@ def checked_reports(directory, expected, allow_empty=False):
         if (not isinstance(item, dict)
                 or any(not isinstance(item.get(k), list) for k in ("entries", "failures", "noRoads"))):
             raise ValueError(f"Invalid report: {name}")
+        if "complete" in item and item["complete"] is not True:
+            raise ValueError(f"{name}: checkpoint is not a complete shard report")
         if item["failures"]:
             raise ValueError(f"{name}: {len(item['failures'])} cells failed")
         if not item["entries"] and not item["noRoads"]:

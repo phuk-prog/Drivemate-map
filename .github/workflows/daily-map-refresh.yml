@@ -99,6 +99,7 @@ jobs:
       tiles_sha256: ${{ steps.r.outputs.tiles_sha256 }}
       source_tag: ${{ steps.r.outputs.source_tag }}
       source_sha256: ${{ steps.r.outputs.source_sha256 }}
+      source_timestamp: ${{ steps.r.outputs.source_timestamp }}
     steps:
       - uses: actions/checkout@v4
       - name: Newest display tiles and the OSM source they were built from
@@ -117,6 +118,15 @@ jobs:
           print("tiles_tag=%s\ntiles_bytes=%d\ntiles_sha256=%s\nsource_tag=%s\nsource_sha256=%s" % (
               c["release"], uk["bytes"], uk["sha256"], c["source_release"], c["source_sha256"]))
           PY
+          python3 - <<'PY_SOURCE_TIME' >> "$GITHUB_OUTPUT"
+          import datetime, json, re
+          value=json.load(open("t/catalog.json")).get("source_replication_timestamp")
+          if value is not None:
+              if not isinstance(value,str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z",value):
+                  raise ValueError("Invalid source replication timestamp")
+              datetime.datetime.fromisoformat(value.replace("Z","+00:00"))
+          print("source_timestamp="+(value or ""))
+          PY_SOURCE_TIME
           . <(grep -E '^(tiles_tag|source_sha256)=' "$GITHUB_OUTPUT" | tail -2)
           echo "stamp=$(date -u +%Y%m%dT%H%MZ)" >> "$GITHUB_OUTPUT"
           build=true
@@ -187,6 +197,7 @@ jobs:
             done
           fi
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: uk-shard-${{ matrix.shard }}
           path: out/shard-*.json
@@ -226,6 +237,7 @@ jobs:
             --tiles-tag "${{ needs.resolve.outputs.tiles_tag }}" --tiles-asset united-kingdom.pmtiles \
             --tiles-bytes "${{ needs.resolve.outputs.tiles_bytes }}" --tiles-sha256 "${{ needs.resolve.outputs.tiles_sha256 }}" \
             --source-tag "${{ needs.resolve.outputs.source_tag }}" --source-sha256 "${{ needs.resolve.outputs.source_sha256 }}" \
+            --source-timestamp "${{ needs.resolve.outputs.source_timestamp }}" \
             --regions-tag "dmregion-uk-${{ needs.resolve.outputs.stamp }}" --entries shards --out catalog.json \
             --previous prev/catalog.json
       - name: Sign the catalog (never published unsigned)

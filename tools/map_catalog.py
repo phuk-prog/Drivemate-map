@@ -39,6 +39,11 @@ def check(catalog):
     src = catalog.get("source") or {}
     if not TAG.fullmatch(str(src.get("tag", ""))) or not SHA.fullmatch(str(src.get("sha256", ""))):
         raise ValueError("Invalid source")
+    timestamp=src.get("timestamp")
+    if timestamp is not None:
+        if not isinstance(timestamp,str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z",timestamp):raise ValueError("Invalid source timestamp")
+        try:datetime.datetime.fromisoformat(timestamp.replace("Z","+00:00"))
+        except ValueError:raise ValueError("Invalid source timestamp")
     regions = catalog.get("regions")
     if not isinstance(regions, list) or len(regions) > MAX_REGIONS:
         raise ValueError("Invalid regions")
@@ -67,7 +72,10 @@ def build(a):
     for f in sorted(folder.glob("*-catalog-entry.json")):
         entries.append(json.loads(f.read_text()))
     for f in sorted(folder.glob("shard-*.json")):
-        entries += json.loads(f.read_text()).get("entries", [])
+        report=json.loads(f.read_text())
+        if report.get("failures") or ("complete" in report and report["complete"] is not True):
+            raise ValueError("Cannot publish an incomplete shard checkpoint")
+        entries += report.get("entries", [])
     by_id = {e["id"]: e for e in entries}
     if a.previous and Path(a.previous).is_file():
         # A partial run keeps the packs it did not rebuild, as long as they are from this same OSM source.
@@ -83,6 +91,7 @@ def build(a):
         "regionsTag": a.regions_tag,
         "regions": [by_id[k] for k in sorted(by_id)],
     }
+    if getattr(a,"source_timestamp",None):catalog["source"]["timestamp"]=a.source_timestamp
     check(catalog)
     raw = json.dumps(catalog, indent=1, sort_keys=True).encode() + b"\n"
     Path(a.out).write_bytes(raw)
@@ -146,6 +155,7 @@ def main(argv=None):
     for k in ("--tiles-tag", "--tiles-asset", "--tiles-bytes", "--tiles-sha256", "--source-tag",
               "--source-sha256", "--regions-tag", "--entries", "--out"):
         b.add_argument(k, required=True)
+    b.add_argument("--source-timestamp",help="Actual source replication timestamp in UTC; omit if unknown")
     b.add_argument("--previous", help="catalog.json of the last publish (kept for sections not rebuilt now)")
     s = sub.add_parser("sign"); s.add_argument("--key", required=True); s.add_argument("catalog")
     v = sub.add_parser("verify"); v.add_argument("--public", required=True); v.add_argument("catalog")

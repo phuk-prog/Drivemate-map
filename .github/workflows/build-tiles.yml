@@ -122,6 +122,7 @@ jobs:
               "map_source": "Geofabrik OpenStreetMap UK source in GitHub Releases",
               "source_release": source["source_release"],
               "source_sha256": source["source_sha256"],
+              "source_replication_timestamp": source.get("source_replication_timestamp"),
           }
           with open("out/extra.json", "w") as fp:
               json.dump(extra, fp)
