@@ -74,11 +74,26 @@ class Store:
         q=q.strip()
         if not 2<=len(q)<=100 or not 1<=limit<=MAX_RESULTS:raise ValueError("Invalid search")
         prefix=q.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%"
+        code="".join(q.upper().split())
         with self.connect() as c:
-            rows=c.execute("""SELECT * FROM feature WHERE name LIKE ? ESCAPE '\\' COLLATE NOCASE
-                ORDER BY name COLLATE NOCASE,fid LIMIT ?""",(prefix,limit+1)).fetchall()
-        return {"features":[self.feature(r) for r in rows[:limit]],"truncated":len(rows)>limit,
-                "note":"Mapped name prefix search; not complete address/postcode geocoding."}
+            ids=[r[0] for r in c.execute("SELECT fid FROM feature WHERE name LIKE ? ESCAPE '\\' COLLATE NOCASE ORDER BY name COLLATE NOCASE LIMIT ?",(prefix,limit+1))]
+            # Older verified packs remain readable; new packs have a separate bounded address index.
+            has_places=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='place_search'").fetchone()
+            if has_places:
+                ids += [r[0] for r in c.execute("SELECT fid FROM place_search WHERE label LIKE ? ESCAPE '\\' COLLATE NOCASE ORDER BY label COLLATE NOCASE LIMIT ?",(prefix,limit+1))]
+                if code.isalnum():
+                    ids += [r[0] for r in c.execute("SELECT fid FROM place_search WHERE postcode_key>=? AND postcode_key<? ORDER BY postcode_key LIMIT ?",(code,code+'\uffff',limit+1))]
+            unique=list(dict.fromkeys(ids))
+            rows=[]
+            for fid in unique[:limit+1]:
+                row=c.execute("SELECT * FROM feature WHERE fid=?",(fid,)).fetchone()
+                item=self.feature(row)
+                if has_places:
+                    place=c.execute("SELECT label,postcode_key,location_kind FROM place_search WHERE fid=?",(fid,)).fetchone()
+                    if place:item.update(search_label=place[0],postcode=place[1],location_kind=place[2])
+                rows.append(item)
+        return {"features":rows[:limit],"truncated":len(unique)>limit,
+                "note":"Mapped OSM name/address/postcode prefixes only; no complete UK address coverage or inferred entrances."}
 
 def dispatch(store,path):
     url=urlsplit(path);q=parse_qs(url.query,strict_parsing=True) if url.query else {}

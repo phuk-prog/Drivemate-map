@@ -1,0 +1,83 @@
+name: Refresh detailed UK map and search index
+on:
+  workflow_run:
+    workflows: [Publish UK map data to GitHub Releases]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths: ['tools/build_map_intelligence.py', 'tools/map_intelligence_service.py', 'tools/map_data_release.py', 'tools/test_data_refresh.py', '.github/workflows/map-index-refresh.yml']
+permissions:
+  contents: read
+concurrency:
+  group: detailed-map-index-${{ github.event_name == 'pull_request' && github.head_ref || 'publication' }}
+  cancel-in-progress: false
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools -p 'test_map_intelligence*.py' -v
+      - run: python3 -B -m unittest discover -s tools -p test_data_refresh.py -v
+  plan:
+    needs: contracts
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      source_tag: ${{ steps.plan.outputs.source_tag }}
+      source_sha256: ${{ steps.plan.outputs.source_sha256 }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: plan
+        run: python3 tools/map_data_release.py index-plan --out pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.plan.outputs.build == 'true'
+        with:
+          name: detailed-index-plan
+          path: pack/plan.json
+          if-no-files-found: error
+  index:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_TAG: ${{ needs.plan.outputs.source_tag }}
+      SOURCE_SHA: ${{ needs.plan.outputs.source_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare data-only runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          python3 -m pip install -r tools/map-index-requirements.txt
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: detailed-index-plan
+          path: pack
+      - name: Reconstruct and checksum the exact source
+        run: python3 tools/uk_restore_for_tiles.py --dest cache --source-tag "$SOURCE_TAG" --source-sha256 "$SOURCE_SHA"
+      - name: Preserve mapped details and index addresses and postcodes
+        run: python3 tools/build_map_intelligence.py --source cache/united-kingdom.osm.pbf --source-tag "$SOURCE_TAG" --source-sha256 "$SOURCE_SHA" --scope uk --out intelligence
+      - name: Publish independent detailed index with source and coverage evidence
+        run: |
+          rm -f cache/united-kingdom.osm.pbf
+          python3 tools/map_data_release.py index-publish --out pack --index intelligence

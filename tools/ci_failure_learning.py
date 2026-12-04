@@ -18,6 +18,10 @@ def fingerprint(workflow, job, step):
 
 def classify(step):
     name = step.lower()
+    if 'traffic' in name:
+        return 'traffic-freshness', 'Inspect per-provider status and original expiry; never renew stale traffic or treat outages as clear roads.'
+    if 'postcode' in name:
+        return 'postcode-coverage', 'Check official source checksum, country scope, row-count floor and coordinate quality; preserve licensing boundaries.'
     if 'cleanup' in name or 'expir' in name:
         return 'artifact-retention', 'Check repository guards, Actions deletion permissions and server timestamps; preserve the expiry policy.'
     if 'sign' in name or 'certificate' in name or 'obsolete' in name:

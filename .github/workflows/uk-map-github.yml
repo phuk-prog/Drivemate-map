@@ -1,13 +1,11 @@
 name: Publish UK map data to GitHub Releases
 
 # All UK map source checks, tests and map-tile publishing stay in GitHub.
-# Three UTC checks per day. The country is rebuilt only if source changed,
+# Hourly UTC metadata checks. The country is rebuilt only if source changed,
 # last tile publication is stale/incomplete, or map builder code was changed.
 on:
   schedule:
-    - cron: '43 03 * * *'
-    - cron: '43 11 * * *'
-    - cron: '43 19 * * *'
+    - cron: '43 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -15,6 +13,9 @@ on:
       - '.github/workflows/uk-map-github.yml'
       - '.github/workflows/build-tiles.yml'
       - 'tools/uk_github_releases.py'
+      - 'tools/build_map_intelligence.py'
+      - 'tools/map_intelligence_service.py'
+      - '.github/workflows/map-index-refresh.yml'
       - 'tools/uk_tiles_status.py'
       - 'tools/build_uk_roads.py'
       - 'tools/uk_routes_status.py'
@@ -78,7 +79,11 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
+      - name: Cheap source fingerprint check before installing build tools
+        id: detect
+        run: python3 tools/uk_github_releases.py --check-only
       - name: Install OSM PBF integrity validator
+        if: steps.detect.outputs.needs_source == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq osmium-tool
