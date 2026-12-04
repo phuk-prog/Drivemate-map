@@ -4,7 +4,7 @@ Orientation so sessions don't need to rediscover the repo. Keep this file short.
 
 ## Where things are
 - `tools/` — Python/shell pipeline; each `X.py` has a `test_X.py` beside it. `tests/` holds pilot-pack and tile-catalog tests.
-- `.github/workflows/` — 19 workflows (UK source sync, tiles, routing, Valhalla, intelligence). Expensive; see below.
+- `.github/workflows/` — map-data workflows (UK source sync, tiles, routing, Valhalla, intelligence). Expensive; see below.
 - `docs/` — start with `docs/REPOSITORY-WORKFLOW.md` and `docs/uk-map-data.md`; open others only when named.
 - `requests/` — pilot-area JSON; `MANIFEST.json` — hashes the app pins against.
 
