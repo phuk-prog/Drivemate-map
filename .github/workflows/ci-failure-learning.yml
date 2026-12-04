@@ -1,0 +1,28 @@
+name: CI failure learning
+on:
+  workflow_run:
+    workflows: [Consolidated map tests]
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  review:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Compare failure fingerprints with retained history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci_failure_learning.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ci-failure-review
+          path: ci-failure-review.json
+          if-no-files-found: error
+          retention-days: 90
