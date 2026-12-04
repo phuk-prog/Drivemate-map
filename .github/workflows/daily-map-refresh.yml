@@ -22,6 +22,10 @@ on:
       - 'tools/test_uk_region_packs.py'
       - 'tools/map_catalog.py'
       - 'tools/test_map_catalog.py'
+      - 'tools/map_refresh_guard.py'
+      - 'tools/test_map_refresh_guard.py'
+      - 'tools/publish_map_catalog.py'
+      - 'tools/test_publish_map_catalog.py'
       - 'tools/prepare_stockport_unified.py'
       - 'tools/package_native_region.py'
       - '.github/workflows/daily-map-refresh.yml'
@@ -43,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m pip install --quiet cryptography
-      - run: cd tools && python3 -m unittest test_uk_region_packs test_map_catalog test_dmtiles -v
+      - run: cd tools && python3 -m unittest test_uk_region_packs test_map_catalog test_dmtiles test_map_refresh_guard test_publish_map_catalog -v
 
   # One small pilot cell end to end on pull requests (Stockport's cell quarter), so the real osmium
   # path is tested without the full UK run.
@@ -80,7 +84,7 @@ jobs:
 
   resolve:
     needs: validate
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -162,6 +166,10 @@ jobs:
             --source-tag "${{ needs.resolve.outputs.source_tag }}" --source-sha256 "${{ needs.resolve.outputs.source_sha256 }}" \
             --tag "$TAG" --shard ${{ matrix.shard }} --shards $SHARDS --out out --hints uk-hints.json
           rm -f cache/united-kingdom.osm.pbf
+      - name: Reject incomplete shard before publishing
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: python3 tools/map_refresh_guard.py shards out "[$SHARD]" --allow-empty
       - name: Publish this shard's packs
         run: |
           cd out
@@ -184,10 +192,11 @@ jobs:
           path: out/shard-*.json
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
 
   catalog:
     needs: [resolve, packs]
-    if: always() && needs.resolve.outputs.build == 'true' && needs.resolve.result == 'success'
+    if: github.ref == 'refs/heads/main' && needs.resolve.outputs.build == 'true' && needs.packs.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -195,8 +204,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      MAP_CATALOG_SIGNING_KEY: ${{ secrets.MAP_CATALOG_SIGNING_KEY }}
-      PREVIOUS: ${{ '1' }}
+      EXPECTED_SHARDS: ${{ needs.resolve.outputs.sections }}
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m pip install --quiet cryptography
@@ -205,36 +213,52 @@ jobs:
           pattern: uk-shard-*
           path: shards
           merge-multiple: true
-      - name: Keep the packs of the last publish for sections not rebuilt now
+      - name: Verify all planned shards returned complete reports
+        run: python3 tools/map_refresh_guard.py shards shards "$EXPECTED_SHARDS"
+      - name: Keep verified packs from the last publish for sections not rebuilt now
         run: |
-          mkdir -p prev && gh release download map-current --pattern catalog.json --dir prev 2>/dev/null || rm -rf prev
+          mkdir prev
+          gh release download map-current --pattern catalog.json --pattern catalog.json.sig --dir prev
+          python3 tools/publish_map_catalog.py --public tools/map-catalog-public.pem validate prev
       - name: Build the catalog
         run: |
-          ls shards
-          python3 - <<'PY'
-          import json, glob
-          bad = sum(len(json.load(open(f))["failures"]) for f in glob.glob("shards/shard-*.json"))
-          ok = sum(len(json.load(open(f))["entries"]) for f in glob.glob("shards/shard-*.json"))
-          print("packs %d, failed cells %d, shards %d" % (ok, bad, len(glob.glob("shards/shard-*.json"))))
-          if ok == 0: raise SystemExit("No packs built")
-          PY
           python3 tools/map_catalog.py build \
             --tiles-tag "${{ needs.resolve.outputs.tiles_tag }}" --tiles-asset united-kingdom.pmtiles \
             --tiles-bytes "${{ needs.resolve.outputs.tiles_bytes }}" --tiles-sha256 "${{ needs.resolve.outputs.tiles_sha256 }}" \
             --source-tag "${{ needs.resolve.outputs.source_tag }}" --source-sha256 "${{ needs.resolve.outputs.source_sha256 }}" \
             --regions-tag "dmregion-uk-${{ needs.resolve.outputs.stamp }}" --entries shards --out catalog.json \
-            ${PREVIOUS:+--previous prev/catalog.json}
+            --previous prev/catalog.json
       - name: Sign the catalog (never published unsigned)
+        env:
+          MAP_CATALOG_SIGNING_KEY: ${{ secrets.MAP_CATALOG_SIGNING_KEY }}
         run: |
           if [ -z "$MAP_CATALOG_SIGNING_KEY" ]; then
             echo "::error::Add the Actions secret MAP_CATALOG_SIGNING_KEY (ECDSA P-256 private key PEM). Nothing was published."
             exit 1
           fi
-          umask 077; printf '%s\n' "$MAP_CATALOG_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
-          python3 tools/map_catalog.py sign --key "$RUNNER_TEMP/key.pem" catalog.json
-          rm -f "$RUNNER_TEMP/key.pem"
-          python3 tools/map_catalog.py verify --public tools/map-catalog-public.pem catalog.json
-      - name: Publish to map-current
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/map-catalog-key.XXXXXX")"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$MAP_CATALOG_SIGNING_KEY" > "$key"
+          python3 tools/map_catalog.py sign --key "$key" catalog.json
+          python3 tools/publish_map_catalog.py --public tools/map-catalog-public.pem validate .
+      - name: Retain the verified previous pair before writing to map-current
+        uses: actions/upload-artifact@v4
+        id: prior
+        with:
+          name: previous-map-catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            prev/catalog.json
+            prev/catalog.json.sig
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish and verify map-current
+        env:
+          BACKUP_ARTIFACT_ID: ${{ steps.prior.outputs.artifact-id }}
+        run: |
+          [[ "$BACKUP_ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          python3 tools/publish_map_catalog.py --public tools/map-catalog-public.pem publish prev .
+      - name: Update release notes after catalog verification
         run: |
           {
             echo "DriveMate signed map catalog (followed by the app; refreshed daily)."
@@ -242,24 +266,9 @@ jobs:
             echo "Built: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo "Map data (c) OpenStreetMap contributors, ODbL 1.0. Region packs are candidate data, not road-validated."
           } > notes.md
-          if gh release view map-current >/dev/null 2>&1; then
-            gh release upload map-current catalog.json catalog.json.sig --clobber
-            gh release edit map-current --notes-file notes.md --prerelease
-          else
-            gh release create map-current catalog.json catalog.json.sig --title "Map catalog (current)" \
-              --notes-file notes.md --prerelease --target "$GITHUB_SHA"
-          fi
-      - name: Keep the region packs of the 3 newest daily builds
-        run: |
-          gh release list --limit 400 --json tagName -q '.[].tagName' | grep -E '^dmregion-uk-[0-9]{8}T[0-9]{4}Z-s[0-9]+$' |
-            sed -E 's/-s[0-9]+$//' | sort -u | sort -r | tail -n +4 > old-stamps.txt || true
-          gh release list --limit 400 --json tagName -q '.[].tagName' | grep -E '^dmregion-uk-[0-9]{8}T[0-9]{4}Z-s[0-9]+$' |
-          while read -r tag; do
-            if grep -qxF "$(echo "$tag" | sed -E 's/-s[0-9]+$//')" old-stamps.txt; then gh release delete "$tag" --cleanup-tag -y; fi
-          done
-
+          gh release edit map-current --notes-file notes.md --prerelease || echo "::warning::Catalog was verified, but release notes could not be updated"
+      # Do not delete dated shard releases by age: the published catalog can carry forward older packs.
       - name: Save learned splits for the next run
-        if: always()
         run: |
           python3 - <<'PY'
           import json, glob
@@ -270,30 +279,3 @@ jobs:
           print("learned splits saved: %d" % len(leaves))
           PY
           gh release upload map-current uk-hints.json --clobber || echo "::warning::could not save learned splits"
-
-  # Self-heal: a failed shard is retried once automatically (the rerun is
-  # attempt 2). If attempt 2 also fails, the run stops and an issue is opened.
-  # Bounded by run_attempt, so it cannot loop.
-  heal:
-    needs: [resolve, packs]
-    if: always() && needs.packs.result == 'failure'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      RUN_ID: ${{ github.run_id }}
-      ATTEMPT: ${{ github.run_attempt }}
-    steps:
-      - name: Retry failed shards once, or report
-        run: |
-          if [ "$ATTEMPT" -lt 2 ]; then
-            echo "Attempt $ATTEMPT: rerunning failed shards once."
-            gh run rerun "$RUN_ID" --failed
-          else
-            echo "Attempt $ATTEMPT also failed; opening an issue."
-            gh issue create --title "Daily map refresh failed twice (run $RUN_ID)" \
-              --body "Shard builds failed on both attempts. See https://github.com/$GH_REPO/actions/runs/$RUN_ID"
-          fi
