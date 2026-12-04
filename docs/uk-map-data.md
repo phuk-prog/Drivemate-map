@@ -152,3 +152,9 @@ The app checks that catalog every 12 hours, trusts it only when the signature ma
 app (`tools/map-catalog-public.pem`), and verifies every download against the catalog's sizes and hashes.
 The private key lives only in the Actions secret `MAP_CATALOG_SIGNING_KEY`; without it nothing is published.
 Routes stay inside one pack; packs are candidate data, not road-validated.
+
+## Daily region pack and catalog recovery
+
+The daily region-pack refresh keeps `map-current` unchanged if any planned shard job fails, a report is missing, or any reported cell fails. Shards with no roads are not failures. Publication requires the existing signed catalog to be downloadable and to verify; if it is missing, recover a verified catalog before retrying. This guard covers all shards planned in the current run, not national coverage when a new source is being built over several runs.
+
+A separate workflow waits for the original run to complete and requests one rerun of failed shard jobs on current `main`. It never retries failed validation or catalog publication. Old dated shard releases are no longer deleted by age because the current catalog can still reference them; any future retention policy must preserve referenced packs. Region data remains a candidate, not road-validated.
