@@ -24,6 +24,8 @@ on:
       - 'tools/test_map_catalog.py'
       - 'tools/map_refresh_guard.py'
       - 'tools/test_map_refresh_guard.py'
+      - 'tools/publish_map_catalog.py'
+      - 'tools/test_publish_map_catalog.py'
       - 'tools/prepare_stockport_unified.py'
       - 'tools/package_native_region.py'
       - '.github/workflows/daily-map-refresh.yml'
@@ -45,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m pip install --quiet cryptography
-      - run: cd tools && python3 -m unittest test_uk_region_packs test_map_catalog test_dmtiles test_map_refresh_guard -v
+      - run: cd tools && python3 -m unittest test_uk_region_packs test_map_catalog test_dmtiles test_map_refresh_guard test_publish_map_catalog -v
 
   # One small pilot cell end to end on pull requests (Stockport's cell quarter), so the real osmium
   # path is tested without the full UK run.
@@ -202,7 +204,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      MAP_CATALOG_SIGNING_KEY: ${{ secrets.MAP_CATALOG_SIGNING_KEY }}
       EXPECTED_SHARDS: ${{ needs.resolve.outputs.sections }}
     steps:
       - uses: actions/checkout@v4
@@ -218,7 +219,7 @@ jobs:
         run: |
           mkdir prev
           gh release download map-current --pattern catalog.json --pattern catalog.json.sig --dir prev
-          python3 tools/map_catalog.py verify --public tools/map-catalog-public.pem prev/catalog.json
+          python3 tools/publish_map_catalog.py --public tools/map-catalog-public.pem validate prev
       - name: Build the catalog
         run: |
           python3 tools/map_catalog.py build \
@@ -228,16 +229,36 @@ jobs:
             --regions-tag "dmregion-uk-${{ needs.resolve.outputs.stamp }}" --entries shards --out catalog.json \
             --previous prev/catalog.json
       - name: Sign the catalog (never published unsigned)
+        env:
+          MAP_CATALOG_SIGNING_KEY: ${{ secrets.MAP_CATALOG_SIGNING_KEY }}
         run: |
           if [ -z "$MAP_CATALOG_SIGNING_KEY" ]; then
             echo "::error::Add the Actions secret MAP_CATALOG_SIGNING_KEY (ECDSA P-256 private key PEM). Nothing was published."
             exit 1
           fi
-          umask 077; printf '%s\n' "$MAP_CATALOG_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
-          python3 tools/map_catalog.py sign --key "$RUNNER_TEMP/key.pem" catalog.json
-          rm -f "$RUNNER_TEMP/key.pem"
-          python3 tools/map_catalog.py verify --public tools/map-catalog-public.pem catalog.json
-      - name: Publish to map-current
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/map-catalog-key.XXXXXX")"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$MAP_CATALOG_SIGNING_KEY" > "$key"
+          python3 tools/map_catalog.py sign --key "$key" catalog.json
+          python3 tools/publish_map_catalog.py --public tools/map-catalog-public.pem validate .
+      - name: Retain the verified previous pair before writing to map-current
+        uses: actions/upload-artifact@v4
+        id: prior
+        with:
+          name: previous-map-catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            prev/catalog.json
+            prev/catalog.json.sig
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish and verify map-current
+        env:
+          BACKUP_ARTIFACT_ID: ${{ steps.prior.outputs.artifact-id }}
+        run: |
+          [[ "$BACKUP_ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          python3 tools/publish_map_catalog.py --public tools/map-catalog-public.pem publish prev .
+      - name: Update release notes after catalog verification
         run: |
           {
             echo "DriveMate signed map catalog (followed by the app; refreshed daily)."
@@ -245,8 +266,7 @@ jobs:
             echo "Built: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo "Map data (c) OpenStreetMap contributors, ODbL 1.0. Region packs are candidate data, not road-validated."
           } > notes.md
-          gh release upload map-current catalog.json catalog.json.sig --clobber
-          gh release edit map-current --notes-file notes.md --prerelease
+          gh release edit map-current --notes-file notes.md --prerelease || echo "::warning::Catalog was verified, but release notes could not be updated"
       # Do not delete dated shard releases by age: the published catalog can carry forward older packs.
       - name: Save learned splits for the next run
         run: |

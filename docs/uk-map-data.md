@@ -146,7 +146,7 @@ It is **not part of the present GitHub-only solution** and is left disabled.
 `.github/workflows/daily-map-refresh.yml` runs every morning (07:23 UTC), after the UK source and display tiles
 have refreshed. From the exact OSM source of the newest display tiles it builds DriveMate region packs for the
 whole UK (`tools/uk_region_packs.py`: a 0.5° × 0.3° grid, sea cells skipped, dense cells split into quarters),
-publishes them as `dmregion-uk-<stamp>-s<shard>` releases (the 3 newest builds are kept), and publishes a signed
+publishes them as `dmregion-uk-<stamp>-s<shard>` releases, and publishes a signed
 `catalog.json` + `catalog.json.sig` on the fixed `map-current` release (`tools/map_catalog.py`, ECDSA P-256).
 The app checks that catalog every 12 hours, trusts it only when the signature matches the key built into the
 app (`tools/map-catalog-public.pem`), and verifies every download against the catalog's sizes and hashes.
@@ -158,3 +158,9 @@ Routes stay inside one pack; packs are candidate data, not road-validated.
 The daily region-pack refresh keeps `map-current` unchanged if any planned shard job fails, a report is missing, or any reported cell fails. Shards with no roads are not failures. Publication requires the existing signed catalog to be downloadable and to verify; if it is missing, recover a verified catalog before retrying. This guard covers all shards planned in the current run, not national coverage when a new source is being built over several runs.
 
 A separate workflow waits for the original run to complete and requests one rerun of failed shard jobs on current `main`. It never retries failed validation or catalog publication. Old dated shard releases are no longer deleted by age because the current catalog can still reference them; any future retention policy must preserve referenced packs. Region data remains a candidate, not road-validated.
+
+### Recovering the live signed pair
+
+Before editing `map-current`, the publish job downloads and verifies the existing pair and saves it as a separate Actions artifact named `previous-map-catalog-<run-id>-<attempt>` (30-day retention). The job checks that the live pair still matches that backup before either asset is replaced. It downloads both live assets again after replacement and checks the exact bytes, signature and basic Android catalog limits. GitHub updates the two release assets separately, so clients can briefly see an invalid or incomplete pair; the Android client rejects it and keeps its verified fallback.
+
+If replacement fails and no complete, valid pair can be read, the job tries restoring the verified previous pair once and checks it again. It will not overwrite a different valid pair. Even when rollback succeeds, the publish job records a failure. If a runner is cancelled mid-upload, or a rollback itself fails, choose the backup artifact from the failed run, download and extract it, and verify the pair with `python3 tools/publish_map_catalog.py --public tools/map-catalog-public.pem validate <backup-directory>`. Confirm no publisher is running and that `map-current` is still invalid before uploading those exact files to restore it; then redownload and verify both live assets. Do not use an invalid or unverifiable backup. No credentials are included in the backup.
