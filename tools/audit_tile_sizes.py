@@ -2,7 +2,7 @@
 """Audit a PMTiles v3 vector map for tiles too dense for the phone to draw.
 
 The Android decoder reads at most MAX_FEATURES features and MAX_VERTICES vertices per tile
-(NativeMvtDecoder in Drivemate-app). It now draws what fits instead of dropping the tile, but anything past the
+(NativeMvtDecoder in Drivemate-repo). It now draws what fits instead of dropping the tile, but anything past the
 limit is missing on screen, so the build reports every tile over (or near) the limit with its z/x/y.
 
 Standard library only. Usage:
@@ -11,7 +11,7 @@ Standard library only. Usage:
 import argparse, gzip, json, sys, zlib
 from pathlib import Path
 
-MAX_FEATURES = 64000      # keep in step with NativeMvtDecoder.MAX_FEATURES (Drivemate-app 2.3.12)
+MAX_FEATURES = 64000      # keep in step with NativeMvtDecoder.MAX_FEATURES
 MAX_VERTICES = 240000     # keep in step with NativeMvtDecoder.MAX_VERTICES
 NEAR = 0.8                # also report tiles at 80 % of a limit
 

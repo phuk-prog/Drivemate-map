@@ -10,6 +10,12 @@ redistribution obligations for a derived database.
 
 **Original tooling is proprietary and source-visible.** Map data remains under its applicable ODbL/DbCL terms; see [LICENCE](LICENSE.md) and [service access policy](docs/SERVICE-ACCESS.md).
 
+## Repository boundaries
+
+- **Drivemate-map (this repository):** map datasets and the tools, data tests, and workflows that build, verify, publish, or serve those datasets. Display tiles and routing graph data are separate products. A published graph is not a live routing service or road approval.
+- [Drivemate-repo](https://github.com/phuk-prog/Drivemate-repo): public Android source and the home for Android app tests.
+- **Private Android signing repository:** makes signed Android APKs. No Android app builds or APK signing run in this map repository. The map catalog signature is separate and only authenticates map data.
+
 ## Contents
 
 | Path | What it is |
@@ -17,7 +23,7 @@ redistribution obligations for a derived database.
 | `requests/*.json` | Bounded pilot areas to fetch (name, bbox, licence, attribution) |
 | `osm/*.osm` + `*.provenance.json` | Raw Overpass extracts with endpoint, query, `osm_base` timestamp, SHA-256 |
 | `derived/*.dmap2` + `*.report.json` | Drivemate DMAP2 road databases produced by the fail-closed importer (derived database, ODbL) |
-| `MANIFEST.json` | SHA-256 and size of every data file; the Drivemate app repo pins against these hashes |
+| `MANIFEST.json` | SHA-256 and size of every data file; the Android app pins against these hashes |
 | `tools/fetch_osm_extract.py` | Downloader used by the workflow |
 | `.github/workflows/fetch-osm.yml` | Fetches requested extracts on GitHub Actions and commits them with provenance |
 
@@ -70,7 +76,7 @@ committed file matches a fresh build. NOT FOR DRIVING.
 
 1. Add or edit a file in `requests/` on a branch other than `main`, and push it.
 2. The workflow fetches the extract and commits it, with provenance, to that branch.
-3. Regenerate `derived/` with Drivemate's `tools/osm_to_dmap2.py`, and refresh `MANIFEST.json`.
+3. Regenerate `derived/` with the Android project’s `tools/osm_to_dmap2.py`, and refresh `MANIFEST.json`.
 4. Review the diff before merging.
 
 Attribution: © OpenStreetMap contributors, ODbL 1.0.
