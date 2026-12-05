@@ -11,7 +11,7 @@ It excludes the Isle of Man and Channel Islands. Copyright:
 © OpenStreetMap contributors, ODbL 1.0 — https://www.openstreetmap.org/copyright.
 
 **Workflow:** `.github/workflows/uk-map-github.yml` checks the published
-Geofabrik UK map checksum automatically **three times daily at 03:43, 11:43 and 19:43 UTC**
+Geofabrik UK map checksum automatically **once daily at 03:43 UTC**
 (GitHub schedules use UTC; executions can be delayed). It also runs when map
 pipeline code changes on main, or via manual dispatch. Every check runs the
 source unit tests in GitHub Actions. On an actual source change it downloads,
