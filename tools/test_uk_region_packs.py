@@ -63,6 +63,30 @@ class UkRegionPacksTest(unittest.TestCase):
             self.assertRegex(lid, r"^[a-z0-9-]{1,64}$")
 
 
+class BuildKeepsLeafClipTests(unittest.TestCase):
+    """Regression (4 Dec 2026 daily refresh): a cell that needs no splitting is itself the leaf to build; its
+    extract must still exist when the pack is built, or osmium fails and the shard is rejected."""
+    def test_unsplit_cell_clip_exists_when_its_pack_is_built(self):
+        seen = {}
+        def fake_extract(src, cells, folder):
+            folder.mkdir(parents=True, exist_ok=True)
+            out = {}
+            for cid, _ in cells:
+                f = folder / (cid + ".osm.pbf"); f.write_bytes(b"x"); out[cid] = f
+            return out
+        def fake_leaf(leaf, lbox, lclip, work, args):
+            seen[leaf] = Path(lclip).exists()
+            return "ok", {"id": leaf}
+        with tempfile.TemporaryDirectory() as d:
+            args = mock.Mock(out=d, shard=0, shards=1000, pbf="x", hints=None)
+            with mock.patch.object(uk, "multi_extract", fake_extract), \
+                 mock.patch.object(uk, "osmium_decide", lambda clip, depth: "build"), \
+                 mock.patch.object(uk, "build_leaf", fake_leaf), \
+                 mock.patch.object(uk, "shard_cells", lambda shard, shards: [("uk-11-01", (-2.75, 50.15, -2.25, 50.45))]):
+                uk.build(args)
+        self.assertEqual({"uk-11-01": True}, seen)
+
+
 if __name__ == "__main__":
     unittest.main()
 

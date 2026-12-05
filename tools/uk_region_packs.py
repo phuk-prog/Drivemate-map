@@ -173,7 +173,10 @@ def build(args):
         clips = multi_extract(Path(args.pbf), cells, work / "base")
         for cid, box in cells:
             queue = plan(cid, box, clips[cid], work, 0, osmium_decide)
-            clips[cid].unlink(missing_ok=True)
+            # The base clip is itself the leaf when the cell needs no splitting: it is removed after its pack is
+            # built (below), not here, or the pack build would run on a missing file.
+            if not any(Path(l[2]) == clips[cid] for l in queue):
+                clips[cid].unlink(missing_ok=True)
             while queue:
                 leaf, lbox, lclip = queue.pop(0)
                 if leaf in hints and depth_of(leaf) < RETRY_DEPTH:      # known too dense: split without trying

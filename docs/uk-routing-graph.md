@@ -54,3 +54,24 @@ source checks skip packs with existing evidence. Any disconnected or timed-out
 journey fails visibly and is **not** marked verified. These engineering checks
 are not a UK road-driving safety certification, and the emulator/physical GPS
 acceptance still needs separate work.
+
+## Status check, 5 December 2026
+
+Verified from the published releases and workflow runs, not from older notes:
+
+- **National graph:** `routes-20261205T024624Z-…` (26.6 M nodes, 52.1 M edges, 5.8 GB decompressed) passed the nationwide
+  probe (`route-probe-…`, `failures: []`, bounded A* in England, Scotland, Wales, Northern Ireland and border
+  crossings). `road_validated` stays `false`.
+- **Phone-sized packs:** the signed `map-current` catalog lists 537 `dmregion-uk-*` packs covering the UK. Each pack
+  routes inside itself only; a trip that crosses two packs is not joined on the phone (the app never splices
+  separate graphs). Pack node IDs are the original OSM IDs and boundary ways are cut with `complete_ways`, so a join
+  at shared node IDs is possible, but it is not built.
+- **Road class per edge:** compiled tiles carry `highway` on every routing way (and `surface`/`tracktype` where
+  mapped), which is what the app's avoid motorways/ferries/unpaved rule reads. `tools/test_road_class_in_tiles.py`
+  checks it.
+- **Daily refresh fix:** the 4 December scheduled run lost most shards because a cell that needed no splitting had
+  its extract deleted before its pack was built. Fixed in `tools/uk_region_packs.py` with a regression test; the
+  catalog is refreshed by the next scheduled run.
+- **Valhalla:** the UK graph builds and passes its probes but is not deployed. DriveMate routes on the phone and
+  uses no hosted routing service, so there is no deployment planned; the graph stays an offline comparator for the
+  lab.
