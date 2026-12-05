@@ -63,6 +63,28 @@ class UkRegionPacksTest(unittest.TestCase):
             self.assertRegex(lid, r"^[a-z0-9-]{1,64}$")
 
 
+
+class OsmiumErrorTests(unittest.TestCase):
+    def test_failure_reports_osmium_stderr_exit_code_and_disk(self):
+        import prepare_stockport_unified as p
+        fake = "import sys; sys.stderr.write('Error: No space left on device\\n'); sys.exit(1)"
+        with self.assertRaises(p.OsmiumError) as ctx:
+            p.run_osmium([sys.executable, "-c", fake])
+        text = str(ctx.exception)
+        self.assertIn("exit 1", text)
+        self.assertIn("No space left on device", text)
+        self.assertIn("MB temp free", text)
+
+    def test_success_returns_result(self):
+        import prepare_stockport_unified as p
+        self.assertEqual(0, p.run_osmium([sys.executable, "-c", "pass"]).returncode)
+
+    def test_killed_process_reports_negative_exit(self):
+        import prepare_stockport_unified as p
+        with self.assertRaises(p.OsmiumError) as ctx:
+            p.run_osmium([sys.executable, "-c", "import os,signal; os.kill(os.getpid(), signal.SIGKILL)"])
+        self.assertIn("exit -9", str(ctx.exception))
+
 if __name__ == "__main__":
     unittest.main()
 

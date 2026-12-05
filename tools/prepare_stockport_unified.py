@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build bounded Stockport data from an exact published UK OSM source, not live Overpass."""
-import argparse,hashlib,json,os,re,subprocess,sys,tempfile,urllib.request
+import argparse,hashlib,json,os,re,shutil,subprocess,sys,tempfile,urllib.request
 from pathlib import Path
 from compile_dmtiles import compile_tiles
 from verify_unified_geometry import verify
@@ -15,16 +15,26 @@ def open_asset(name):
     return urllib.request.urlopen(urllib.request.Request(URL+name,headers={"User-Agent":"DriveMate-unified-map-QA/1.0","Accept-Encoding":"identity"}),timeout=120)
 FILTER=["w/highway","w/building","w/waterway","w/natural=water","w/landuse","w/leisure","w/route=ferry","n/amenity","n/tourism","n/highway=motorway_junction,traffic_signals,crossing,speed_camera","n/traffic_calming","n/addr:postcode","r/type=restriction,enforcement"]
 MAX_XML=160_000_000
+class OsmiumError(RuntimeError):
+    """An osmium command failed; the message carries its exit code, its own error text and free temp disk."""
+def run_osmium(args):
+    """Runs osmium and, on failure, raises with osmium's stderr (a bare CalledProcessError hides the cause)."""
+    r=subprocess.run(args,capture_output=True,text=True)
+    if r.returncode!=0:
+        tail=" ".join(((r.stderr or r.stdout or "").strip()[-300:]).split())
+        free=shutil.disk_usage(tempfile.gettempdir()).free//1_000_000
+        raise OsmiumError("osmium %s exit %d (%d MB temp free): %s"%(args[1] if len(args)>1 else "?",r.returncode,free,tail or "no output"))
+    return r
 def filter_clip(clip,filtered):
     """The map layers a pack needs, from an extract cut with complete_ways."""
-    subprocess.run(["osmium","tags-filter",str(clip),*FILTER,"-o",str(filtered),"--overwrite"],check=True)
+    run_osmium(["osmium","tags-filter",str(clip),*FILTER,"-o",str(filtered),"--overwrite"])
 def build_from_clip(clip,out,region_id,bbox,source_tag,source_sha,scope):
     """Compile one region pack from an already cut extract (shared by the pilots and the UK grid)."""
     out=Path(out);out.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="dm-region-") as work:
         w=Path(work);filtered=w/"filtered.osm.pbf";xml=w/"region.osm"
         filter_clip(clip,filtered)
-        subprocess.run(["osmium","cat",str(filtered),"-o",str(xml)],check=True)
+        run_osmium(["osmium","cat",str(filtered),"-o",str(xml)])
         print(region_id,'XML bytes',xml.stat().st_size,flush=True)
         if xml.stat().st_size>MAX_XML:raise ValueError(region_id+" extract exceeds bounded XML size")
         digest=hashlib.sha256(xml.read_bytes()).hexdigest()
@@ -61,7 +71,7 @@ def main():
                 total+=size;print("Verified",name,size,flush=True)
         if total!=m["bytes"] or full.hexdigest()!=m["sha256"]:raise ValueError("UK source integrity")
         clip=w/"stockport.osm.pbf";filtered=w/"stockport-filtered.osm.pbf";xml=w/"stockport.osm"
-        subprocess.run(["osmium","extract","-b",bbox,"-s","complete_ways","-o",str(clip),str(pbf)],check=True)
+        run_osmium(["osmium","extract","-b",bbox,"-s","complete_ways","-o",str(clip),str(pbf)])
         if a.signals_out:
             from build_traffic_signals import extract
             extract(pbf,m["sha256"],a.signals_out)
