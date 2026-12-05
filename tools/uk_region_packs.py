@@ -196,8 +196,9 @@ def build(args):
                 elif state == "noroads":                  # coast, sea or moor with map layers but no roads
                     skipped.append(leaf)
                 else:                                     # one bad cell must not lose the rest of the UK
-                    failures.append({"id": leaf, "error": str(value)[:300]})
-                    print("::warning::Region %s failed: %s" % (leaf, str(value)[-200:]), flush=True)
+                    # Keep the END of the message: the cause (osmium's own error, exit code, free disk) comes last.
+                    failures.append({"id": leaf, "error": str(value)[-500:]})
+                    print("::warning::Region %s failed: %s" % (leaf, str(value)[-500:]), flush=True)
                 lclip.unlink(missing_ok=True)
     (out / ("shard-%02d.json" % args.shard)).write_text(json.dumps({"entries": entries, "failures": failures, "noRoads": skipped,
                                                                     "splitLeaves": merge_hints(hints, learned)}, indent=1) + "\n")
