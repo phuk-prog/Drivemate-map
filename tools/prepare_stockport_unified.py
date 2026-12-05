@@ -36,7 +36,7 @@ def build_from_clip(clip,out,region_id,bbox,source_tag,source_sha,scope):
     (out/"alignment-report.json").write_text(json.dumps(report,indent=2)+"\n")
     return report
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--out",required=True);p.add_argument("--region",choices=sorted(REGIONS),default="stockport");p.add_argument("--signals-out",type=Path);p.add_argument("--roadside-out",type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--out",required=True);p.add_argument("--region",choices=sorted(REGIONS),default="stockport");p.add_argument("--signals-out",type=Path);p.add_argument("--roadside-out",type=Path);p.add_argument("--search-out",type=Path);a=p.parse_args()
     bbox=REGIONS[a.region];out=Path(a.out).resolve();out.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="dm-stockport-") as work:
         w=Path(work);pbf=w/"uk.osm.pbf"
@@ -68,6 +68,9 @@ def main():
         if a.roadside_out:
             from build_roadside_points import extract as extract_roadside
             extract_roadside(pbf,m["sha256"],a.roadside_out)
+        if a.search_out:
+            from build_uk_search import extract as extract_search
+            extract_search(pbf,m["sha256"],a.search_out)
         pbf.unlink()
         report=build_from_clip(clip,out,a.region,bbox,TAG,m["sha256"],"stockport-unified-pilot" if a.region=="stockport" else "regional-unified-pilot")
         print("UNIFIED_STOCKPORT",json.dumps(report),flush=True)
