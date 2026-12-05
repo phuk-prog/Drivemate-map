@@ -53,6 +53,35 @@ class MapCatalogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
             self.build(d, [bad])
 
+    def kept(self, rid="uk-01-01"):
+        e = entry(rid); e["parentSourceSha256"] = "e" * 64
+        e.update(verifiedForSourceSha256=SRC, cellId="uk-01-01", cellContentSha256="f" * 64)
+        return e
+
+    def test_accepts_unchanged_pack_verified_for_the_new_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            cat = json.loads(self.build(d, [self.kept(), entry("uk-02-02")]).read_text())
+        self.assertEqual(len(cat["regions"]), 2)
+
+    def test_rejects_kept_pack_without_fingerprint_or_for_other_source(self):
+        no_fp = self.kept(); del no_fp["cellContentSha256"]
+        other = self.kept(); other["verifiedForSourceSha256"] = "9" * 64
+        for bad in (no_fp, other):
+            with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
+                self.build(d, [bad])
+
+    def test_partial_run_keeps_previous_pack_verified_for_this_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "prev.json").write_text(json.dumps({"regions": [self.kept("uk-01-01")]}))
+            Path(d, "shard-00.json").write_text(json.dumps({"entries": [entry("uk-02-02")]}))
+            out = Path(d, "catalog.json")
+            map_catalog.main(["build", "--tiles-tag", "tiles-20261201T0100Z", "--tiles-asset", "uk.pmtiles",
+                              "--tiles-bytes", "1872336554", "--tiles-sha256", "d" * 64, "--source-tag", "uk-map-x",
+                              "--source-sha256", SRC, "--regions-tag", "dmregion-uk-1", "--entries", d, "--out", str(out),
+                              "--previous", str(Path(d, "prev.json"))])
+            ids = [r["id"] for r in json.loads(out.read_text())["regions"]]
+        self.assertEqual(ids, ["uk-01-01", "uk-02-02"])
+
     def test_rejects_oversized_or_validated_regions(self):
         big = entry("uk-01-01"); big["bounds"] = [-2.2, 53.3, -1.0, 53.6]
         ok = entry("uk-01-02"); ok["roadValidated"] = True
