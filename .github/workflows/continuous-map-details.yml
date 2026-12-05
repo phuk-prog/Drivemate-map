@@ -1,0 +1,117 @@
+name: Refresh postcode and traffic datasets
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+    - cron: '19 5 * * *'
+    - cron: '29 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['config/traffic-sources.json', 'tools/traffic_refresh.py', 'tools/postcode_index.py', 'tools/map_data_release.py', 'tools/search-data-requirements.txt', '.github/workflows/continuous-map-details.yml']
+  pull_request:
+    paths: ['config/traffic-sources.json', 'tools/traffic_refresh.py', 'tools/postcode_index.py', 'tools/map_data_release.py', 'tools/test_data_refresh.py', 'tools/search-data-requirements.txt', '.github/workflows/continuous-map-details.yml']
+permissions:
+  contents: read
+concurrency:
+  group: map-details-${{ github.event_name == 'pull_request' && github.head_ref || github.event.schedule || github.ref }}
+  cancel-in-progress: false
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools -p test_data_refresh.py -v
+  traffic:
+    needs: contracts
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.event.schedule != '19 5 * * *' && github.event.schedule != '29 */6 * * *'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: traffic-current-publication
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Load previous traffic observations for conditional requests
+        run: |
+          mkdir -p previous current
+          gh release download traffic-current --pattern traffic.json --dir previous || true
+      - name: Refresh official traffic observations with bounded expiry
+        id: refresh
+        run: python3 tools/traffic_refresh.py --previous previous/traffic.json --out current/traffic.json --require-fresh
+      - name: Publish one self-contained traffic snapshot, including explicit outage states
+        if: always() && steps.refresh.outcome != 'skipped'
+        run: |
+          test -s current/traffic.json
+          gh release view traffic-current >/dev/null 2>&1 || gh release create traffic-current --prerelease --target "$GITHUB_SHA" --title 'Expiring traffic observations' --notes 'Partial official coverage, not all-road traffic or routing authority. Per-feed sources, terms, timestamps and expiry are in traffic.json.'
+          gh release upload traffic-current current/traffic.json --clobber
+  postcodes:
+    needs: contracts
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || github.event.schedule == '19 5 * * *')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: postcode-index-publication
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compare official checksum and builder recipe before downloading
+        id: plan
+        run: python3 tools/postcode_index.py plan --out postcode-out
+      - name: Install coordinate conversion only for a changed dataset
+        if: steps.plan.outputs.build == 'true'
+        run: python3 -m pip install -r tools/search-data-requirements.txt
+      - name: Build bounded, checksum-verified GB postcode lookup
+        if: steps.plan.outputs.build == 'true'
+        run: python3 tools/postcode_index.py build --out postcode-out
+      - name: Publish immutable independent postcode dataset
+        if: steps.plan.outputs.build == 'true'
+        env:
+          DATASET_TAG: ${{ steps.plan.outputs.tag }}
+        run: python3 tools/map_data_release.py postcode-publish --out postcode-out --tag "$DATASET_TAG"
+  region-catchup:
+    needs: contracts
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '29 */6 * * *')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Continue missing or stale regions through the existing bounded builder
+        run: |
+          mkdir -p latest cur
+          gh release download tiles-latest --pattern catalog.json --dir latest
+          gh release download map-current --pattern catalog.json --dir cur || true
+          python3 - <<'PY'
+          import json,subprocess
+          from pathlib import Path
+          from tools.section_plan import plan
+          tiles=json.loads(Path('latest/catalog.json').read_text())
+          current=json.loads(Path('cur/catalog.json').read_text()) if Path('cur/catalog.json').exists() else None
+          result=plan(current,tiles['source_sha256'],16,4)
+          print('Region sections requiring attention:',result['build'])
+          if not result['complete']:
+              subprocess.run(['gh','workflow','run','daily-map-refresh.yml','--ref','main'],check=True,timeout=60)
+          PY

@@ -11,6 +11,17 @@ def region_in(section, source, shards=16):
     return {"id": cell, "parentSourceSha256": source}
 
 class SectionPlanTest(unittest.TestCase):
+    def test_cached_lookup_preserves_every_base_cell_and_split_assignment(self):
+        for section in range(16):
+            for cid,_ in uk.shard_cells(section,16):
+                self.assertEqual(sp.section_of(cid,16),section)
+                self.assertEqual(sp.section_of(cid+'-1-3',16),section)
+        self.assertIsNone(sp.section_of('unknown',16))
+
+    def test_invalid_plans_never_report_empty_coverage_as_complete(self):
+        for shards,budget in ((0,4),(16,0),(257,4),(16,-1)):
+            with self.assertRaises(ValueError):sp.plan(None,SRC_NEW,shards,budget)
+
     def test_no_catalog_builds_first_sections_within_budget(self):
         p = sp.plan(None, SRC_NEW, 16, 4)
         self.assertEqual(p["build"], [0, 1, 2, 3])

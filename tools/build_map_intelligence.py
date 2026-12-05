@@ -51,8 +51,9 @@ def category(tags):
           "traffic_sign","traffic_signals","traffic_calming","amenity","shop","tourism",
           "leisure","healthcare","emergency","office","craft","historic","place",
           "building","entrance","addr","destination","junction","parking","man_made",
-          "charging_station","access","maxspeed","restriction","connectivity","boundary")
-    return next((k for k in keys if k in tags or any(t.startswith(k+":") for t in tags)),None)
+          "charging_station","access","maxspeed","restriction","connectivity","boundary",
+          "natural","landuse","water","sport","power","telecom","geological")
+    return next((k for k in keys if k in tags or any(t.startswith(k+":") for t in tags)),"other_tagged" if tags else None)
 def length(coords):
     result=0.0
     for a,b in zip(coords,coords[1:]):
@@ -73,9 +74,11 @@ class Builder:
             name TEXT,ref TEXT,lat REAL,lon REAL,geometry_json TEXT,members_json TEXT,
             geometry_complete INTEGER NOT NULL);
         CREATE VIRTUAL TABLE bounds USING rtree(fid,min_lon,max_lon,min_lat,max_lat);
+        CREATE TABLE place_search(fid INTEGER PRIMARY KEY,label TEXT NOT NULL,postcode_key TEXT NOT NULL,
+            street TEXT,house_number TEXT,location_kind TEXT NOT NULL);
         """)
         self.counts=Counter();self.keys=Counter();self.classes=defaultdict(Counter);self.metres=defaultdict(Counter)
-        self.features=[];self.bounds=[];self.next_id=0
+        self.features=[];self.bounds=[];self.places=[];self.next_id=0
     def add(self,kind,oid,version,tags,coords=None,members=None):
         cat=category(tags)
         if kind=="r" and tags.get("type") in ("restriction","connectivity","destination_sign","route","route_master","associatedStreet","street","multipolygon","boundary"):
@@ -89,6 +92,14 @@ class Builder:
         lat,lon=locations[0] if kind=="n" and locations else (None,None)
         self.features.append((fid,kind,oid,version,cat,canonical(tags),tags.get("name"),tags.get("ref"),lat,lon,
                               canonical(coords) if coords else None,canonical(members) if members is not None else None,int(complete)))
+        postcode="".join(tags.get("addr:postcode","").upper().split())
+        street=tags.get("addr:street") or tags.get("addr:place") or ""
+        number=tags.get("addr:housenumber") or tags.get("addr:housename") or ""
+        label=" ".join(x for x in (number,street,postcode) if x)
+        if label:
+            self.places.append((fid,label,postcode,street,number,"mapped_node" if kind=="n" and locations else "geometry_reference"))
+            self.counts["mapped_address_or_postcode"]+=1
+            if postcode:self.counts["mapped_postcode"]+=1
         if locations:
             self.bounds.append((fid,min(c[1] for c in locations),max(c[1] for c in locations),min(c[0] for c in locations),max(c[0] for c in locations)))
         self.counts[kind]+=1;self.counts["category:"+cat]+=1
@@ -106,7 +117,8 @@ class Builder:
     def flush(self):
         self.db.executemany("INSERT INTO feature VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",self.features)
         self.db.executemany("INSERT INTO bounds VALUES (?,?,?,?,?)",self.bounds)
-        self.db.commit();self.features.clear();self.bounds.clear()
+        self.db.executemany("INSERT INTO place_search VALUES (?,?,?,?,?,?)",self.places)
+        self.db.commit();self.features.clear();self.bounds.clear();self.places.clear()
     def finish(self,source_tag,source_sha,scope):
         self.flush()
         if not self.counts["w"]:raise ValueError("No indexed road/area ways")
@@ -115,12 +127,16 @@ class Builder:
         CREATE INDEX feature_category ON feature(category);
         CREATE INDEX feature_name ON feature(name COLLATE NOCASE) WHERE name IS NOT NULL;
         CREATE INDEX feature_ref ON feature(ref) WHERE ref IS NOT NULL;
+        CREATE INDEX place_label ON place_search(label COLLATE NOCASE);
+        CREATE INDEX place_postcode ON place_search(postcode_key);
+        CREATE INDEX place_street ON place_search(street COLLATE NOCASE);
         PRAGMA user_version=1;
         """)
         self.db.executemany("INSERT INTO meta VALUES (?,?)",{
             "format":FORMAT,"source_tag":source_tag,"source_sha256":source_sha,"scope":scope,
             "licence":LICENCE,"attribution":ATTRIBUTION,"status":"EXPERIMENTAL_NOT_ROAD_VALIDATED",
-            "tag_semantics":"raw OSM observations; not verified restrictions or guidance"}.items())
+            "tag_semantics":"raw OSM observations; not verified restrictions or guidance",
+            "search_index":"mapped-address-postcode-v1", "postcode_coverage":"OSM mapped tags only; not a complete UK address register"}.items())
         self.db.commit()
         if self.db.execute("PRAGMA quick_check").fetchone()[0]!="ok":raise ValueError("SQLite integrity failed")
         if self.db.execute("SELECT count(*) FROM feature").fetchone()[0]!=self.next_id:raise ValueError("Feature count mismatch")

@@ -1,7 +1,7 @@
 name: CI failure learning
 on:
   workflow_run:
-    workflows: [Consolidated map tests]
+    workflows: ['Consolidated map tests', 'Publish UK map data to GitHub Releases', 'Refresh postcode and traffic datasets', 'Refresh detailed UK map and search index', 'Daily map refresh (UK region packs + signed catalog)']
     types: [completed]
 permissions:
   actions: read

@@ -9,21 +9,27 @@ A section is one of the shards in uk_region_packs.py (SHARDS). It needs building
 catalog, has packs from an older source, or failed on the last run.
 """
 import argparse, json, sys
+from functools import lru_cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+@lru_cache(maxsize=32)
+def cell_sections(shards):
+    if type(shards) is not int or not 1<=shards<=256:raise ValueError('Invalid shard count')
+    import uk_region_packs as uk
+    return {cid: i % shards for i, (cid, _) in enumerate(uk.base_cells())}
+
+
 def section_of(region_id, shards):
     """Section number of a region id like 'uk-12-03' or 'uk-12-03-2-1' (cells are numbered in shard order)."""
     cell = "-".join(region_id.split("-")[:3])
-    import uk_region_packs as uk
-    for i in range(shards):
-        if cell in [c for c, _ in uk.shard_cells(i, shards)]:
-            return i
-    return None
+    return cell_sections(shards).get(cell)
 
 def plan(catalog, source_sha, shards, budget, all_sections=range(0)):
     """Return the sections to build now, most urgent first, at most `budget`."""
+    if type(shards) is not int or not 1<=shards<=256 or type(budget) is not int or not 1<=budget<=256:
+        raise ValueError('Invalid bounded section plan')
     covered = {i: {"packs": 0, "stale": 0} for i in range(shards)}
     if catalog:
         for r in catalog.get("regions", []):

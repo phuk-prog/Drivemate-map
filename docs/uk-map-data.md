@@ -11,7 +11,7 @@ It excludes the Isle of Man and Channel Islands. Copyright:
 © OpenStreetMap contributors, ODbL 1.0 — https://www.openstreetmap.org/copyright.
 
 **Workflow:** `.github/workflows/uk-map-github.yml` checks the published
-Geofabrik UK map checksum automatically **three times daily at 03:43, 11:43 and 19:43 UTC**
+Geofabrik UK map checksum automatically **hourly at minute 43 UTC**
 (GitHub schedules use UTC; executions can be delayed). It also runs when map
 pipeline code changes on main, or via manual dispatch. Every check runs the
 source unit tests in GitHub Actions. On an actual source change it downloads,
@@ -91,7 +91,7 @@ From a working copy of this private repository with `gh` authenticated:
 The workflow preserves all UK source release snapshots until they are
 explicitly deleted. **Storage growth** is approximately 2.3 GB for each
 changed daily full UK PBF (roughly 69 GB in 30 days, before map-tile assets).
-Three *checks* per day do not multiply that storage if Geofabrik has not changed
+Hourly *checks* do not multiply that storage if Geofabrik has not changed
 its published snapshot. Configure
 retention or migration once the trial establishes reliable daily publication;
 avoid allowing an unbounded archive. Large downloads and GitHub Releases

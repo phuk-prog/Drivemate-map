@@ -236,17 +236,15 @@ def github_outputs(source_tag, changed):
             stream.write("source_changed=" + ("true" if changed else "false") + "\n")
 
 
-def main():
+def main(check_only=False):
     repo = os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY")
     if not repo or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
         raise SyncError("GH_REPO or GITHUB_REPOSITORY must identify a repository")
     if not os.environ.get("GH_TOKEN"):
         raise SyncError("Missing GH_TOKEN")
-    for command in ("gh", "osmium"):
+    for command in ("gh",):
         if not shutil.which(command):
             raise SyncError(f"Missing {command}")
-    if shutil.disk_usage(tempfile.gettempdir()).free < 8_000_000_000:
-        raise SyncError("Need at least 8 GB free disk for complete UK map and release parts")
     with tempfile.TemporaryDirectory(prefix="drivemate-uk-") as tmp:
         folder = Path(tmp)
         previous = existing_manifest(repo, folder)
@@ -255,6 +253,14 @@ def main():
             print("Geofabrik source unchanged; existing release", previous["tag"])
             github_outputs(previous["tag"], False)
             return
+        if check_only:
+            if path := os.environ.get("GITHUB_OUTPUT"):
+                with open(path, "a", encoding="utf8") as stream: stream.write("needs_source=true\n")
+            return
+        if not shutil.which("osmium"):
+            raise SyncError("Missing osmium for changed-source integrity validation")
+        if shutil.disk_usage(tempfile.gettempdir()).free < 8_000_000_000:
+            raise SyncError("Need at least 8 GB free disk for complete UK map and release parts")
         pbf = folder / "united-kingdom.osm.pbf"
         download_source(pbf)
         timestamp = validate_source(pbf, upstream_md5)
@@ -269,7 +275,10 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        import argparse
+        parser=argparse.ArgumentParser(description=__doc__)
+        parser.add_argument('--check-only',action='store_true')
+        main(parser.parse_args().check_only)
     except (SyncError, OSError, subprocess.SubprocessError) as exc:
         print("UK GitHub map publication FAILED:", exc, file=sys.stderr)
         sys.exit(2)

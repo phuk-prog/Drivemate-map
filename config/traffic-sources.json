@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "feeds": [
+    {
+      "id": "wales-incidents",
+      "country": "Wales",
+      "provider": "Traffic Wales",
+      "url": "https://traffic.wales/feeds/incidents-events/rss.xml",
+      "terms": "https://traffic.wales/developers",
+      "coverage": "Motorways and trunk roads; incidents and events",
+      "enabled": true,
+      "allowUndatedSnapshot": true
+    },
+    {
+      "id": "wales-roadworks",
+      "country": "Wales",
+      "provider": "Traffic Wales",
+      "url": "https://traffic.wales/feeds/roadworks/rss.xml",
+      "terms": "https://traffic.wales/developers",
+      "coverage": "Motorways and trunk roads; major roadworks",
+      "enabled": true,
+      "allowUndatedSnapshot": true
+    },
+    {
+      "id": "ni-incidents",
+      "country": "Northern Ireland",
+      "provider": "Trafficwatch NI",
+      "url": "https://rss.trafficwatchni.com/trafficwatchni_incidents_rss.xml",
+      "terms": "https://www.data.gov.uk/dataset/75842be9-20af-43f2-be9c-22897c125080/live-traffic-information-from-transportni",
+      "coverage": "Provider-reported incidents; not a complete local-road or speed feed",
+      "enabled": true
+    },
+    {
+      "id": "ni-roadworks",
+      "country": "Northern Ireland",
+      "provider": "Trafficwatch NI",
+      "url": "https://rss.trafficwatchni.com/trafficwatchni_roadworks_rss.xml",
+      "terms": "https://www.data.gov.uk/dataset/75842be9-20af-43f2-be9c-22897c125080/live-traffic-information-from-transportni",
+      "coverage": "Provider-reported roadworks",
+      "enabled": true
+    },
+    {
+      "id": "ni-events",
+      "country": "Northern Ireland",
+      "provider": "Trafficwatch NI",
+      "url": "https://rss.trafficwatchni.com/trafficwatchni_events_rss.xml",
+      "terms": "https://www.data.gov.uk/dataset/75842be9-20af-43f2-be9c-22897c125080/live-traffic-information-from-transportni",
+      "coverage": "Provider-reported events",
+      "enabled": true
+    },
+    {
+      "id": "england-traffic",
+      "country": "England",
+      "provider": "National Highways",
+      "enabled": true,
+      "terms": "https://nationalhighways.co.uk/roads-and-travel/live-travel-updates/",
+      "coverage": "England strategic-road legacy feed; degraded availability is monitored, not complete all-road traffic",
+      "url": "https://m.highwaysengland.co.uk/feeds/rss/AllEvents.xml"
+    },
+    {
+      "id": "scotland-traffic",
+      "country": "Scotland",
+      "provider": "Traffic Scotland",
+      "enabled": false,
+      "terms": "https://www.traffic.gov.scot/",
+      "coverage": "Verified current feed needed; legacy RSS returned HTTP 404",
+      "reason": "Current provider feed/access required"
+    },
+    {
+      "id": "uk-flow-speeds",
+      "country": "United Kingdom",
+      "provider": "Not configured",
+      "enabled": false,
+      "coverage": "No all-road measured congestion, speeds or travel-time provider",
+      "reason": "A separate traffic-flow provider and its reuse terms are required"
+    }
+  ]
+}
