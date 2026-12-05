@@ -1,6 +1,6 @@
 name: Daily map refresh (UK region packs + signed catalog)
 
-# Once a day, after the UK source and display tiles have refreshed (uk-map-github.yml, 3x a day), this builds
+# Once a day, after the UK source and display tiles have refreshed (uk-map-github.yml, once a day), this builds
 # DriveMate region packs for the whole UK from the SAME OSM source as the newest display tiles, publishes them,
 # and publishes a signed catalog.json on the fixed `map-current` release. Phones check that catalog every 12
 # hours, trust it only when its ECDSA P-256 signature matches the key built into the app, and verify every
@@ -160,11 +160,16 @@ jobs:
       - name: Fetch learned splits from earlier runs
         run: |
           gh release download map-current --pattern uk-hints.json --dir . --clobber 2>/dev/null || echo '{"splitLeaves": []}' > uk-hints.json
+      - name: Fetch the published catalog (areas whose map data is unchanged are kept, not rebuilt)
+        run: |
+          mkdir -p prevcat
+          gh release download map-current --pattern catalog.json --dir prevcat --clobber 2>/dev/null || echo "No published catalog yet; building every area."
       - name: Build this shard's UK cells
         run: |
           python3 tools/uk_region_packs.py build --pbf cache/united-kingdom.osm.pbf \
             --source-tag "${{ needs.resolve.outputs.source_tag }}" --source-sha256 "${{ needs.resolve.outputs.source_sha256 }}" \
-            --tag "$TAG" --shard ${{ matrix.shard }} --shards $SHARDS --out out --hints uk-hints.json
+            --tag "$TAG" --shard ${{ matrix.shard }} --shards $SHARDS --out out --hints uk-hints.json \
+            $([ -f prevcat/catalog.json ] && echo "--previous prevcat/catalog.json")
           rm -f cache/united-kingdom.osm.pbf
       - name: Reject incomplete shard before publishing
         env:
