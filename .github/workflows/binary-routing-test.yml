@@ -1,0 +1,113 @@
+name: DriveMate X binary routing compatibility
+on:
+  pull_request:
+    paths:
+      - 'tools/binary_routing_tile.py'
+      - 'tools/convert_binary_routing_uk.py'
+      - 'tools/test_binary_routing_tile.py'
+      - 'tools/compile_dmtiles_uk.py'
+      - 'tools/enrich_dmtiles_catalog.py'
+      - 'tools/benchmark_dmtiles_uk.py'
+      - 'tools/test_dmtiles_benchmark.py'
+      - '.github/workflows/binary-routing-test.yml'
+  workflow_dispatch:
+    inputs:
+      candidate_run_id:
+        description: 'Optional successful legacy compiler run; leave blank to regenerate from the pinned verified graph'
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  codec:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tools -p test_binary_routing_tile.py
+      - run: python3 -m py_compile tools/compile_dmtiles_uk.py tools/enrich_dmtiles_catalog.py tools/benchmark_dmtiles_uk.py
+      - run: python3 -m unittest discover -s tools -p test_dmtiles_benchmark.py
+
+  national-candidate:
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'drivemate-x/binary-routing') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'drivemate-x/binary-routing')
+    needs: codec
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      CANDIDATE: ${{ inputs.candidate_run_id || vars.DRIVEMATE_NATIONAL_CANDIDATE_RUN_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve previously verified UK engineering candidate
+        if: env.CANDIDATE != ''
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE" =~ ^[0-9]+$ ]] || { echo "::error::Candidate run ID must be numeric"; exit 1; }
+          test "$(gh run view "$CANDIDATE" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$CANDIDATE" --json workflowName --jq .workflowName)" = "Compile nationwide DriveMate range-addressable routing tiles"
+          if ! gh run download "$CANDIDATE" --name UK-DriveMate-routing-tiles-NOT-ROAD-VALIDATED --dir legacy; then
+            echo "::error::Candidate artifact unavailable. Regenerate the nationwide legacy archive and supply its successful run ID via workflow_dispatch or DRIVEMATE_NATIONAL_CANDIDATE_RUN_ID."
+            exit 1
+          fi
+          test -s legacy/manifest.json && test -s legacy/routing.dma
+      - name: Regenerate legacy candidate when no run is selected
+        if: env.CANDIDATE == ''
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+          mkdir -p graph
+          gh release download routes-20261124T044450Z-4f30f06120b2-ba57998035b63 --dir graph --pattern 'uk-routing*'
+          echo '19e668dc43d0abdc09e22af2a09672ac0d5dc6b8b12dd39b2b1c74d3a97f5b51  graph/uk-routing-manifest.json' | sha256sum -c -
+          PYTHONPATH=tools python3 -c 'import json; from verify_uk_graph import restore; print(restore(json.load(open("graph/uk-routing-manifest.json")),"graph","graph/roads.sqlite"))'
+          rm graph/uk-routing.sqlite.gz.part-*
+          python3 tools/compile_dmtiles_uk.py --db graph/roads.sqlite --manifest graph/uk-routing-manifest.json --out legacy
+          rm -rf graph
+          test -s legacy/manifest.json && test -s legacy/routing.dma
+      - name: Verify and convert every cell, preserving the graph
+        run: python3 tools/convert_binary_routing_uk.py --manifest legacy/manifest.json --archive legacy/routing.dma --out binary
+      - name: Independently verify legacy directed crossings
+        run: python3 tools/enrich_dmtiles_catalog.py --manifest legacy/manifest.json --archive legacy/routing.dma --out legacy/manifest-enriched.json
+      - name: Compare both formats on identical national journeys
+        run: |
+          set +e
+          python3 tools/benchmark_dmtiles_uk.py --manifest legacy/manifest-enriched.json --archive legacy/routing.dma --report legacy-report.json
+          legacy_status=$?
+          python3 tools/benchmark_dmtiles_uk.py --manifest binary/manifest.json --archive binary/routing.dma --report binary-report.json
+          binary_status=$?
+          echo "Legacy status: $legacy_status; binary status: $binary_status"
+          test "$legacy_status" = 0 && test "$binary_status" = 0
+      - name: Confirm both encodings use the same graph and national anchors
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          a, b = (json.loads(Path(p).read_text()) for p in ("legacy-report.json", "binary-report.json"))
+          if not (a["passed"] and b["passed"] and a["source_sha256"] == b["source_sha256"]):
+              raise SystemExit("National comparison did not pass on a common source")
+          fields = ("name", "origin_node", "target_node", "origin_cell", "target_cell", "distance_km", "seconds")
+          if len(a["samples"]) != len(b["samples"]) or any(
+              tuple(x[k] for k in fields) != tuple(y[k] for k in fields)
+              for x, y in zip(a["samples"], b["samples"])
+          ):
+              raise SystemExit("National route anchor, distance or time mismatch")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: UK-binary-routing-comparison-NOT-ROAD-VALIDATED
+          path: |
+            binary/manifest.json
+            binary/conversion-report.json
+            legacy-report.json
+            binary-report.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: UK-binary-routing-candidate-NOT-ROAD-VALIDATED
+          path: |
+            binary/manifest.json
+            binary/routing.dma
+          if-no-files-found: error
