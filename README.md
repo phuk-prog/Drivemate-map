@@ -25,7 +25,6 @@ redistribution obligations for a derived database.
 | `derived/*.dmap2` + `*.report.json` | Drivemate DMAP2 road databases produced by the fail-closed importer (derived database, ODbL) |
 | `MANIFEST.json` | SHA-256 and size of every data file; the Android app pins against these hashes |
 | `tools/fetch_osm_extract.py` | Downloader used by the workflow |
-| `.github/workflows/fetch-osm.yml` | Fetches requested extracts on GitHub Actions and commits them with provenance |
 
 ## UK-wide map data (GitHub-only)
 
