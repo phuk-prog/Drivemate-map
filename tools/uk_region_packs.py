@@ -13,7 +13,7 @@ The work is split into shards (one CI job each); a shard handles every N-th base
   uk_region_packs.py build --pbf uk.osm.pbf --source-tag T --source-sha256 S --tag dmregion-uk-X \\
                            --shard 3 --shards 16 --out out    # packs and catalog entries for one shard
 """
-import argparse, json, math, shutil, subprocess, sys, tempfile
+import argparse, hashlib, json, math, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -162,9 +162,67 @@ def merge_hints(*sets):
     return sorted(out)
 
 
+# Files whose logic decides what a pack contains. A change to any of them rebuilds every pack once.
+BUILDER_FILES = ("prepare_stockport_unified.py", "compile_dmtiles.py", "package_native_region.py",
+                 "verify_unified_geometry.py", "build_uk_roads.py", "build_roadside_points.py",
+                 "build_traffic_signals.py")
+
+
+def builder_fingerprint():
+    h = hashlib.sha256()
+    for name in BUILDER_FILES:
+        f = Path(__file__).resolve().parent / name
+        h.update(name.encode() + b"\0" + (f.read_bytes() if f.is_file() else b"") + b"\0")
+    return h.hexdigest()
+
+
+def cell_hash(clip):
+    """Fingerprint of everything a pack of this cell is built from: the filtered road and map-layer data of the
+    base-cell extract (cut with complete_ways, so a way crossing into a neighbour is in both cells) plus the
+    builder code. Version, time and user metadata are left out: only a real change in data moves it."""
+    from prepare_stockport_unified import filter_clip
+    filtered = Path(clip).with_suffix(".hash.pbf")
+    filter_clip(clip, filtered)
+    try:
+        h = hashlib.sha256(builder_fingerprint().encode())
+        with subprocess.Popen(["osmium", "cat", str(filtered), "-f", "opl,add_metadata=false", "-o", "-"],
+                              stdout=subprocess.PIPE) as p:
+            for chunk in iter(lambda: p.stdout.read(1 << 20), b""):
+                h.update(chunk)
+        if p.returncode:
+            raise subprocess.CalledProcessError(p.returncode, "osmium cat")
+        return h.hexdigest()
+    finally:
+        filtered.unlink(missing_ok=True)
+
+
+def previous_by_cell(path):
+    """{base cell id: [catalog entries]} from the last published catalog (empty when missing or unreadable)."""
+    try:
+        regions = json.loads(Path(path).read_text())["regions"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    out = {}
+    for r in regions:
+        if isinstance(r, dict) and r.get("cellId"):
+            out.setdefault(r["cellId"], []).append(r)
+    return out
+
+
+def carried_entries(prev_entries, content, source_sha256):
+    """The previous packs of a cell when its data fingerprint is unchanged, re-stamped as verified against the new
+    source (their own parentSourceSha256 stays what they were really built from); otherwise None."""
+    if not prev_entries or any(e.get("cellContentSha256") != content for e in prev_entries):
+        return None
+    return [dict(e, verifiedForSourceSha256=source_sha256) for e in prev_entries]
+
+
 def build(args):
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     cells = shard_cells(args.shard, args.shards)
+    prev_file = getattr(args, "previous", None)
+    previous = previous_by_cell(prev_file) if isinstance(prev_file, str) else {}
+    carried = 0
     entries, failures, skipped = [], [], []
     hints = load_hints(args.hints) if getattr(args, "hints", None) else set()
     learned = set()
@@ -172,6 +230,14 @@ def build(args):
         work = Path(tmp)
         clips = multi_extract(Path(args.pbf), cells, work / "base")
         for cid, box in cells:
+            content = cell_hash(clips[cid])
+            kept = carried_entries(previous.get(cid), content, args.source_sha256)
+            if kept is not None:                          # data unchanged: keep the published packs, build nothing
+                entries += kept
+                carried += len(kept)
+                clips[cid].unlink(missing_ok=True)
+                continue
+            first, failed_before = len(entries), len(failures)
             queue = plan(cid, box, clips[cid], work, 0, osmium_decide)
             # The base clip is itself the leaf when the cell needs no splitting: it is removed after its pack is
             # built (below), not here, or the pack build would run on a missing file.
@@ -202,9 +268,13 @@ def build(args):
                     failures.append({"id": leaf, "error": str(value)[:300]})
                     print("::warning::Region %s failed: %s" % (leaf, str(value)[-200:]), flush=True)
                 lclip.unlink(missing_ok=True)
+            if len(failures) == failed_before:            # a cell with a failed pack is never treated as complete
+                for e in entries[first:]:
+                    e["cellId"], e["cellContentSha256"] = cid, content
     (out / ("shard-%02d.json" % args.shard)).write_text(json.dumps({"entries": entries, "failures": failures, "noRoads": skipped,
                                                                     "splitLeaves": merge_hints(hints, learned)}, indent=1) + "\n")
-    print("Shard %d: %d packs, %d without roads, %d failed" % (args.shard, len(entries), len(skipped), len(failures)), flush=True)
+    print("Shard %d: %d packs (%d kept unchanged), %d without roads, %d failed" % (
+        args.shard, len(entries), carried, len(skipped), len(failures)), flush=True)
 
 
 def leaf(args):
@@ -221,6 +291,7 @@ def main(argv=None):
     b = sub.add_parser("build")
     for k in ("--pbf", "--source-tag", "--source-sha256", "--tag", "--out"): b.add_argument(k, required=True)
     b.add_argument("--hints", default=None, help="JSON file of pack ids that ran out of memory before")
+    b.add_argument("--previous", default=None, help="last published catalog.json: cells whose data is unchanged are kept, not rebuilt")
     b.add_argument("--shard", type=int, required=True); b.add_argument("--shards", type=int, required=True)
     l = sub.add_parser("leaf")
     for k in ("--clip", "--region-dir", "--id", "--bbox", "--source-tag", "--source-sha256", "--tag", "--out"): l.add_argument(k, required=True)
