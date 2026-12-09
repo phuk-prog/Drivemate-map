@@ -1,17 +1,17 @@
 {
   "builder_fingerprint": "8f6a29659c01bf5b9f24f8d184c5ff9c4180d233d0929c0d2bd3628da05e10ee",
   "bytes": {
-    "england": 1360448439,
-    "northern-ireland": 76309307,
-    "scotland": 316396652,
-    "united-kingdom": 1875918735,
-    "wales": 149332555,
-    "world": 45202054
+    "england": 1360628555,
+    "northern-ireland": 76316199,
+    "scotland": 316435160,
+    "united-kingdom": 1876162361,
+    "wales": 149351693,
+    "world": 45198046
   },
-  "run_url": "https://github.com/phuk-prog/Drivemate-map/actions/runs/47956970419",
+  "run_url": "https://github.com/phuk-prog/Drivemate-map/actions/runs/48227539512",
   "runner": {
     "cpus": 4,
-    "mem_total_mib": 15983,
+    "mem_total_mib": 15982,
     "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43"
   },
   "schema": {
@@ -20,33 +20,33 @@
     "url": "https://shortbread-tiles.org/schema/",
     "version": "1.0 (Planetiler bundled shortbread.yml, Planetiler v0.10.2)"
   },
-  "source_release": "uk-map-20261208T012702Z-3f1acf643fba",
-  "source_replication_timestamp": "2026-12-07T21:21:35+00:00",
-  "source_sha256": "3f1acf643fba14d825635db9725275612b1820f160e9d0010b52c8eb8086086a",
+  "source_release": "uk-map-20261209T043542Z-ed525c080e98",
+  "source_replication_timestamp": "2026-12-08T21:21:32+00:00",
+  "source_sha256": "ed525c080e98cdb11c508823980c93898bf199076be6bb4c731b955747b404b4",
   "timings": {
     "extract-england": {
-      "peak_rss_mib": 1360.3,
-      "seconds": 2
+      "peak_rss_mib": 1361.8,
+      "seconds": 1
     },
     "extract-northern-ireland": {
-      "peak_rss_mib": 119.3,
+      "peak_rss_mib": 120.0,
       "seconds": 0
     },
     "extract-scotland": {
-      "peak_rss_mib": 364.8,
+      "peak_rss_mib": 364.7,
       "seconds": 0
     },
     "extract-wales": {
-      "peak_rss_mib": 152.9,
+      "peak_rss_mib": 153.5,
       "seconds": 1
     },
     "planetiler": {
-      "peak_rss_mib": 7516.8,
-      "seconds": 321
+      "peak_rss_mib": 7263.4,
+      "seconds": 356
     },
     "world": {
-      "peak_rss_mib": 48.4,
-      "seconds": 3
+      "peak_rss_mib": 48.7,
+      "seconds": 2
     }
   },
   "tools": {
@@ -59,7 +59,7 @@
       "version": "1.31.2"
     }
   },
-  "uk_full_bytes": 1875918735,
+  "uk_full_bytes": 1876162361,
   "uk_full_published": true,
-  "world_source": "https://build.protomaps.com/20261207.pmtiles"
+  "world_source": "https://build.protomaps.com/20261208.pmtiles"
 }
