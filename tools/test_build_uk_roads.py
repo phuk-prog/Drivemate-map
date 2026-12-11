@@ -157,6 +157,20 @@ class UkGraphTests(unittest.TestCase):
         # the connector has another way in: banning the last hop would cut that, so the first hop is banned
         self.assertEqual(rules(False),{(71,700,701,1)})
 
+    def test_via_way_ban_never_cuts_a_move_that_an_only_rule_allows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b=uk.Builder(Path(tmp)/"graph.sqlite")
+            b.way(800,{"highway":"secondary","oneway":"yes"},[(80,52.0,-1.0),(81,52.001,-1.0)])
+            b.way(801,{"highway":"primary"},[(81,52.001,-1.0),(82,52.001,-0.9997)])
+            b.way(802,{"highway":"secondary","oneway":"yes"},[(82,52.001,-0.9997),(83,52.0,-0.9997)])
+            b.turn({"type":"restriction","restriction":"only_right_turn"},[("from","w",800),("via","n",81),("to","w",801)])
+            b.turn({"type":"restriction","restriction":"no_u_turn"},[("from","w",800),("via","w",801),("to","w",802)])
+            b.finish("uk-map-20261122T084645Z-9013a4487fa6","0"*64,min_edges=1)
+            with sqlite3.connect(Path(tmp)/"graph.sqlite") as conn:
+                rules=set(conn.execute("SELECT via,from_way,to_way,policy FROM restrictions"))
+        self.assertNotIn((81,800,801,1),rules)
+        self.assertIn((82,801,802,1),rules)   # the other hop of the manoeuvre is banned instead
+
     def test_non_car_conditional_tags_do_not_remove_a_road(self):
         with tempfile.TemporaryDirectory() as tmp:
             b=uk.Builder(Path(tmp)/"graph.sqlite")
