@@ -116,19 +116,25 @@ class UkGraphTests(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM restrictions").fetchone()[0],0)
         self.assertEqual(stats["via_way_turn_not_drivable"],1)
 
-    def test_u_turn_between_two_roads_is_a_plain_ban(self):
+    def test_u_turn_between_two_roads_only_where_it_really_turns_back(self):
         with tempfile.TemporaryDirectory() as tmp:
             b=uk.Builder(Path(tmp)/"graph.sqlite")
-            b.way(600,{"highway":"primary","oneway":"yes"},[(60,52.0,-1.0),(61,52.001,-1.0)])
-            b.way(601,{"highway":"primary","oneway":"yes"},[(61,52.001,-1.0),(62,52.0,-1.0001)])
-            b.way(602,{"highway":"primary"},[(61,52.001,-1.0),(63,52.002,-1.0)])
+            # dual carriageway: 600 comes in northwards to node 61, 601 goes back south (a real U-turn)
+            b.way(600,{"highway":"primary","oneway":"yes"},[(60,52.000,-1.0000),(61,52.001,-1.0000)])
+            b.way(601,{"highway":"primary","oneway":"yes"},[(61,52.001,-1.0000),(62,52.000,-1.0002)])
+            # one road split in two ways: 610 -> 611 carry straight on, but mapped with a no_u_turn all the same
+            b.way(610,{"highway":"secondary","oneway":"yes"},[(70,52.000,-1.1000),(71,52.001,-1.1000)])
+            b.way(611,{"highway":"secondary","oneway":"yes"},[(71,52.001,-1.1000),(72,52.002,-1.1000)])
             b.turn({"type":"restriction","restriction":"no_u_turn"},[("from","w",600),("via","n",61),("to","w",601)])
+            b.turn({"type":"restriction","restriction":"no_u_turn"},[("from","w",610),("via","n",71),("to","w",611)])
             b.turn({"type":"restriction","restriction":"no_u_turn"},[("from","w",602),("via","n",61),("to","w",602)])
+            b.way(602,{"highway":"primary"},[(61,52.001,-1.0),(63,52.002,-1.0)])
             b.finish("uk-map-20261122T084645Z-9013a4487fa6","0"*64,min_edges=1)
             with sqlite3.connect(Path(tmp)/"graph.sqlite") as conn:
                 rules=set(conn.execute("SELECT via,from_way,to_way,policy FROM restrictions"))
-        self.assertIn((61,600,601,1),rules)   # different roads: banned like any other turn
-        self.assertIn((61,602,602,3),rules)   # same road: still the U-turn policy
+        self.assertIn((61,600,601,1),rules)         # turns back: banned like any other turn
+        self.assertNotIn((71,610,611,1),rules)      # straight on: the road stays connected
+        self.assertIn((61,602,602,3),rules)         # same road: still the U-turn policy
 
     def test_no_turn_through_a_connector_bans_the_hop_that_harms_fewer_routes(self):
         def rules(extra_exit):
