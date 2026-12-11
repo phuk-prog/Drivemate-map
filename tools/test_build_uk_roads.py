@@ -171,6 +171,22 @@ class UkGraphTests(unittest.TestCase):
         self.assertNotIn((81,800,801,1),rules)
         self.assertIn((82,801,802,1),rules)   # the other hop of the manoeuvre is banned instead
 
+    def test_turn_ban_without_a_to_road_bans_only_that_direction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b=uk.Builder(Path(tmp)/"graph.sqlite")
+            # slip road 900 comes north to node 91; leaves: 901 left (west), 902 straight on, 903 right (east)
+            b.way(900,{"highway":"motorway_link","oneway":"yes"},[(90,52.000,-1.0),(91,52.001,-1.0)])
+            b.way(901,{"highway":"primary"},[(91,52.001,-1.0),(92,52.001,-1.001)])
+            b.way(902,{"highway":"primary"},[(91,52.001,-1.0),(93,52.002,-1.0)])
+            b.way(903,{"highway":"primary"},[(91,52.001,-1.0),(94,52.001,-0.999)])
+            b.turn({"type":"restriction","restriction":"no_left_turn"},[("from","w",900),("via","n",91)])
+            b.finish("uk-map-20261122T084645Z-9013a4487fa6","0"*64,min_edges=1)
+            with sqlite3.connect(Path(tmp)/"graph.sqlite") as conn:
+                rules=set(conn.execute("SELECT via,from_way,to_way,policy FROM restrictions"))
+                blocked=conn.execute("SELECT COUNT(*) FROM blocked_ways").fetchone()[0]
+        self.assertEqual(rules,{(91,900,901,1)})
+        self.assertEqual(blocked,0)
+
     def test_non_car_conditional_tags_do_not_remove_a_road(self):
         with tempfile.TemporaryDirectory() as tmp:
             b=uk.Builder(Path(tmp)/"graph.sqlite")
