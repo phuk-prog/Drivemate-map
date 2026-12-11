@@ -332,6 +332,15 @@ class Builder:
                 if rows and len(vias) == 1 and metres[vias[0]] <= self.SHORT_CONNECTOR_METRES:
                     rows += [(j, a, b, 2) for j, a, b in last]
             else:
+                # An "only" rule that names this very move allows it (e.g. only_right_turn into the connector next
+                # to a no_u_turn through it): that first hop must not be banned.
+                allowed = {tuple(r) for r in self.db.execute(
+                    "SELECT via,from_way,to_way FROM restrictions WHERE policy IN (2,4)")}
+                had_first = bool(first)
+                first = [h for h in first if h not in allowed]
+                if had_first and not first and not last:
+                    self.stats["via_way_turn_left_to_only_rule"] += 1
+                    continue
                 others = lambda hops: sum(len(meeting.get(j, set()) - {frm, to, a, b}) for j, a, b in hops)
                 # banning the first hop harms routes leaving the connector elsewhere; banning the last hop harms
                 # routes joining it elsewhere
