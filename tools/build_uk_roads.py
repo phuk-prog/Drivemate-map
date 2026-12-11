@@ -126,6 +126,7 @@ class Builder:
                 lon REAL NOT NULL, kind TEXT NOT NULL);
         """)
         self.stats = Counter()
+        self.pending_via_way_turns = []
         self.node_buffer, self.edge_buffer = [], []
         self.next_edge = 0
 
@@ -213,9 +214,10 @@ class Builder:
             return
         if len(via_nodes) == 1 and not via_ways:
             via = via_nodes[0]
-        elif len(via_ways) == 1 and not via_nodes:
-            via, to = 0, via_ways
-            self.stats["conservatively_blocked_via_way"] += 1
+        elif via_ways:
+            # Needs the roads' junctions, which are only all known once every way is read: resolved in finish().
+            self.pending_via_way_turns.append((kind, frm[0], via_ways, to[0]))
+            return
         else:
             self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm[0],))
             self.stats["conservatively_blocked_incomplete_turn"] += 1
@@ -228,6 +230,50 @@ class Builder:
                         (via, frm[0], to[0], policy))
         self.stats["turns"] += 1
 
+    SHORT_CONNECTOR_METRES = 50
+
+    def resolve_via_way_turns(self):
+        """Model restrictions that run through connecting roads (via ways), exactly where the first road meets them.
+
+        no_*: the move from the first road into a connecting road is what starts the forbidden manoeuvre, so that
+        move is banned (this can also ban a legal move into the same connector, never the road itself).
+        only_*: at the junction where the first road meets the connector, the connector is the only move; for a short
+        connector (<= 50 m) the move from it onto the last road is the only one too. Rules are per junction, so
+        the first road stays usable. When no junction can be found the first road stays blocked, as before."""
+        pending, self.pending_via_way_turns = self.pending_via_way_turns, []
+        if not pending:
+            return
+        wanted = set()
+        for _, frm, vias, to in pending:
+            wanted.add(frm)
+            wanted.add(to)
+            wanted.update(vias)
+        nodes, metres = {}, Counter()
+        for way, src, dst, m in self.db.execute("SELECT way,src,dst,metres FROM edges"):
+            if way in wanted:
+                nodes.setdefault(way, set()).update((src, dst))
+                metres[way] += m
+        for kind, frm, vias, to in pending:
+            vias = [v for v in vias if v in nodes]
+            if not vias:
+                # The connecting road is not in the car graph (footway, service gate...): no car can make this move.
+                self.stats["via_way_turn_not_drivable"] += 1
+                continue
+            rows = []
+            for via in vias:
+                for junction in sorted(nodes.get(frm, set()) & nodes.get(via, set())):
+                    rows.append((junction, frm, via, 1 if kind.startswith("no_") else 2))
+            if rows and kind.startswith("only_") and len(vias) == 1 and metres[vias[0]] <= self.SHORT_CONNECTOR_METRES:
+                first = {r[0] for r in rows}
+                for junction in sorted((nodes.get(vias[0], set()) & nodes.get(to, set())) - first):
+                    rows.append((junction, vias[0], to, 2))
+            if not rows:
+                self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm,))
+                self.stats["conservatively_blocked_via_way"] += 1
+                continue
+            self.db.executemany("INSERT INTO restrictions VALUES (?,?,?,?)", rows)
+            self.stats["via_way_turns_modelled"] += 1
+
     def flush(self):
         if self.node_buffer:
             self.db.executemany("INSERT OR IGNORE INTO nodes VALUES (?,?,?)", self.node_buffer)
@@ -238,6 +284,7 @@ class Builder:
 
     def finish(self, tag, source_sha, min_edges=1):
         self.flush()
+        self.resolve_via_way_turns()
         self.stats["edges"] = self.next_edge
         self.stats["nodes"] = self.db.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
         self.stats["places"] = self.db.execute("SELECT COUNT(*) FROM places").fetchone()[0]

@@ -64,6 +64,58 @@ class UkGraphTests(unittest.TestCase):
                              manifest["database_sha256"])
             self.assertFalse((output/"uk-routing.sqlite.gz").exists())
 
+    def test_via_way_turn_restrictions_are_modelled_per_junction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b=uk.Builder(Path(tmp)/"graph.sqlite")
+            # main road 300 (nodes 30-31-32-33) with a short connector 301 from node 31 to a side road 302 at node 34
+            n=[(30,52.000,-1.000),(31,52.001,-1.000),(32,52.002,-1.000),(33,52.003,-1.000),(34,52.001,-0.9997)]
+            b.way(300,{"highway":"primary","name":"Main"},[n[0],n[1],n[2],n[3]])
+            b.way(301,{"highway":"residential"},[n[1],n[4]])
+            b.way(302,{"highway":"residential"},[n[4],(35,52.002,-0.9997)])
+            b.way(303,{"highway":"residential"},[n[2],(36,52.002,-0.999)])
+            # a no_u_turn that runs through the connector, and an only_left_turn with the connector as via way
+            b.turn({"type":"restriction","restriction":"no_u_turn"},
+                   [("from","w",300),("via","w",301),("to","w",302)])
+            b.turn({"type":"restriction","restriction":"only_left_turn"},
+                   [("from","w",303),("via","n",32),("via","w",300),("to","w",302)])
+            b.finish("uk-map-20261122T084645Z-9013a4487fa6","0"*64,min_edges=1)
+            with sqlite3.connect(Path(tmp)/"graph.sqlite") as conn:
+                rules=set(conn.execute("SELECT via,from_way,to_way,policy FROM restrictions"))
+                blocked={r[0] for r in conn.execute("SELECT id FROM blocked_ways")}
+        # no_u_turn: only the move from Main into the connector at node 31 is banned; Main itself stays usable
+        self.assertIn((31,300,301,1),rules)
+        self.assertNotIn(300,blocked)
+        # only_left_turn via Main: at node 32 the road 303 may only go onto Main
+        self.assertIn((32,303,300,2),rules)
+        self.assertNotIn(303,blocked)
+
+    def test_via_way_turn_without_a_junction_keeps_the_road_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b=uk.Builder(Path(tmp)/"graph.sqlite")
+            b.way(400,{"highway":"residential"},[(40,52.0,-1.0),(41,52.001,-1.0)])
+            b.way(401,{"highway":"residential"},[(42,52.01,-1.0),(43,52.011,-1.0)])  # not connected to 400
+            b.way(402,{"highway":"residential"},[(43,52.011,-1.0),(44,52.012,-1.0)])
+            b.turn({"type":"restriction","restriction":"no_right_turn"},
+                   [("from","w",400),("via","w",401),("to","w",402)])
+            b.finish("uk-map-20261122T084645Z-9013a4487fa6","0"*64,min_edges=1)
+            with sqlite3.connect(Path(tmp)/"graph.sqlite") as conn:
+                self.assertEqual({r[0] for r in conn.execute("SELECT id FROM blocked_ways")},{400})
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM restrictions").fetchone()[0],0)
+
+    def test_via_way_turn_through_a_road_cars_cannot_use_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b=uk.Builder(Path(tmp)/"graph.sqlite")
+            b.way(500,{"highway":"residential"},[(50,52.0,-1.0),(51,52.001,-1.0)])
+            b.way(501,{"highway":"footway"},[(51,52.001,-1.0),(52,52.001,-0.999)])
+            b.way(502,{"highway":"residential"},[(52,52.001,-0.999),(53,52.002,-0.999)])
+            b.turn({"type":"restriction","restriction":"no_u_turn"},
+                   [("from","w",500),("via","w",501),("to","w",502)])
+            stats=b.finish("uk-map-20261122T084645Z-9013a4487fa6","0"*64,min_edges=1)
+            with sqlite3.connect(Path(tmp)/"graph.sqlite") as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM blocked_ways").fetchone()[0],0)
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM restrictions").fetchone()[0],0)
+        self.assertEqual(stats["via_way_turn_not_drivable"],1)
+
     def test_non_car_conditional_tags_do_not_remove_a_road(self):
         with tempfile.TemporaryDirectory() as tmp:
             b=uk.Builder(Path(tmp)/"graph.sqlite")
