@@ -128,6 +128,7 @@ class Builder:
         self.stats = Counter()
         self.pending_via_way_turns = []
         self.pending_u_turns = []
+        self.pending_direction_turns = []
         self.node_buffer, self.edge_buffer = [], []
         self.next_edge = 0
 
@@ -207,6 +208,12 @@ class Builder:
         to = [int(v) for r, t, v in members if r == "to" and t == "w"]
         via_nodes = [int(v) for r, t, v in members if r == "via" and t == "n"]
         via_ways = [int(v) for r, t, v in members if r == "via" and t == "w"]
+        if len(frm) == 1 and not to and not via_ways and len(via_nodes) == 1 \
+                and kind in ("no_left_turn", "no_right_turn", "no_straight_on", "no_u_turn"):
+            # A ban given by direction only (the "to" road was never mapped): decided from the bearings at the
+            # junction once all roads are read (resolve_direction_turns), the road itself stays open.
+            self.pending_direction_turns.append((kind, via_nodes[0], frm[0]))
+            return
         if len(frm) != 1 or len(to) != 1 or kind not in TURN_TYPES:
             uncertain = frm or to
             if uncertain:
@@ -238,6 +245,58 @@ class Builder:
         self.db.execute("INSERT INTO restrictions VALUES (?,?,?,?)",
                         (via, frm[0], to[0], policy))
         self.stats["turns"] += 1
+
+    # Signed turn angle at a junction (positive = right) that a "no_<direction>" without a "to" road bans.
+    DIRECTION_RANGES = {"no_left_turn": (-165, -25), "no_right_turn": (25, 165),
+                        "no_straight_on": (-25, 25), "no_u_turn": (135, 180)}
+
+    def resolve_direction_turns(self):
+        """no_left_turn / no_right_turn / no_straight_on / no_u_turn that name only the road they start on: ban every
+        move from that road at the junction whose turn angle lies in the named direction. If the road never reaches
+        the junction (or the junction has no other exit) the road is blocked as before."""
+        pending, self.pending_direction_turns = self.pending_direction_turns, []
+        if not pending:
+            return
+        vias = {p[1] for p in pending}
+        arriving, leaving = {}, {}
+        for way, src, dst in self.db.execute("SELECT way,src,dst FROM edges"):
+            if dst in vias:
+                arriving.setdefault((way, dst), set()).add(src)
+            if src in vias:
+                leaving.setdefault(src, set()).add((way, dst))
+        coords = {}
+
+        def at(node):
+            if node not in coords:
+                coords[node] = self.db.execute("SELECT lat,lon FROM nodes WHERE id=?", (node,)).fetchone()
+            return coords[node]
+
+        def bearing(a, b):
+            (la, lo), (lb, ob) = at(a), at(b)
+            return math.degrees(math.atan2((ob - lo) * math.cos(math.radians(la)), lb - la))
+
+        for kind, via, frm in pending:
+            low, high = self.DIRECTION_RANGES[kind]
+            rows, known = set(), at(via) is not None
+            for prev in arriving.get((frm, via), ()):
+                if not known or at(prev) is None:
+                    continue
+                for way, nxt in leaving.get(via, ()):
+                    if at(nxt) is None:
+                        continue
+                    angle = (bearing(via, nxt) - bearing(prev, via) + 180) % 360 - 180
+                    if kind == "no_u_turn":
+                        banned = low <= abs(angle) <= high
+                    else:
+                        banned = low <= angle <= high
+                    if banned:
+                        rows.add((via, frm, way, 1))
+            if not arriving.get((frm, via)):
+                self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm,))
+                self.stats["conservatively_blocked_incomplete_turn"] += 1
+                continue
+            self.db.executemany("INSERT INTO restrictions VALUES (?,?,?,?)", sorted(rows))
+            self.stats["direction_only_turns_modelled"] += 1
 
     U_TURN_DEGREES = 135
 
@@ -367,6 +426,7 @@ class Builder:
         self.flush()
         self.resolve_via_way_turns()
         self.resolve_u_turns()
+        self.resolve_direction_turns()
         self.stats["edges"] = self.next_edge
         self.stats["nodes"] = self.db.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
         self.stats["places"] = self.db.execute("SELECT COUNT(*) FROM places").fetchone()[0]
