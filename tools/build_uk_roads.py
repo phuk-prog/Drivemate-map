@@ -127,6 +127,7 @@ class Builder:
         """)
         self.stats = Counter()
         self.pending_via_way_turns = []
+        self.pending_u_turns = []
         self.node_buffer, self.edge_buffer = [], []
         self.next_edge = 0
 
@@ -227,11 +228,56 @@ class Builder:
         # A U-turn between two different roads (the halves of a dual carriageway, a road and its slip) is an
         # ordinary from->to move for the router: policies 3/4 only act when from and to are the same road.
         same_road = frm[0] == to[0]
-        policy = 4 if kind == "only_u_turn" and same_road else 3 if kind == "no_u_turn" and same_road \
+        if kind in ("no_u_turn", "only_u_turn") and not same_road:
+            # Mappers also tag the straight continuation from one way into the next as a "U-turn": whether this
+            # really turns back is decided from the geometry once all roads are read (resolve_u_turns).
+            self.pending_u_turns.append((kind, via, frm[0], to[0]))
+            return
+        policy = 4 if kind == "only_u_turn" else 3 if kind == "no_u_turn" \
             else 2 if kind.startswith("only_") else 1
         self.db.execute("INSERT INTO restrictions VALUES (?,?,?,?)",
                         (via, frm[0], to[0], policy))
         self.stats["turns"] += 1
+
+    U_TURN_DEGREES = 135
+
+    def resolve_u_turns(self):
+        """U-turn relations between two different roads: ban (or force) the move only where it really turns back."""
+        pending, self.pending_u_turns = self.pending_u_turns, []
+        if not pending:
+            return
+        vias = {p[1] for p in pending}
+        arriving, leaving = {}, {}
+        for way, src, dst in self.db.execute("SELECT way,src,dst FROM edges"):
+            if dst in vias:
+                arriving.setdefault((way, dst), set()).add(src)
+            if src in vias:
+                leaving.setdefault((way, src), set()).add(dst)
+        coords = {}
+
+        def at(node):
+            if node not in coords:
+                coords[node] = self.db.execute("SELECT lat,lon FROM nodes WHERE id=?", (node,)).fetchone()
+            return coords[node]
+
+        def bearing(a, b):
+            (la, lo), (lb, ob) = at(a), at(b)
+            return math.degrees(math.atan2((ob - lo) * math.cos(math.radians(la)), lb - la))
+
+        for kind, via, frm, to in pending:
+            turned_back = False
+            for prev in arriving.get((frm, via), ()):
+                for nxt in leaving.get((to, via), ()):
+                    if at(via) is None or at(prev) is None or at(nxt) is None:
+                        continue
+                    turn = abs((bearing(via, nxt) - bearing(prev, via) + 180) % 360 - 180)
+                    turned_back = turned_back or turn >= self.U_TURN_DEGREES
+            if not turned_back:
+                self.stats["u_turn_tag_on_straight_continuation"] += 1
+                continue
+            self.db.execute("INSERT INTO restrictions VALUES (?,?,?,?)",
+                            (via, frm, to, 2 if kind == "only_u_turn" else 1))
+            self.stats["turns"] += 1
 
     SHORT_CONNECTOR_METRES = 50
 
@@ -311,6 +357,7 @@ class Builder:
     def finish(self, tag, source_sha, min_edges=1):
         self.flush()
         self.resolve_via_way_turns()
+        self.resolve_u_turns()
         self.stats["edges"] = self.next_edge
         self.stats["nodes"] = self.db.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
         self.stats["places"] = self.db.execute("SELECT COUNT(*) FROM places").fetchone()[0]
