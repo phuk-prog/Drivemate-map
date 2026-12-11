@@ -126,6 +126,9 @@ class Builder:
                 lon REAL NOT NULL, kind TEXT NOT NULL);
         """)
         self.stats = Counter()
+        self.pending_via_way_turns = []
+        self.pending_u_turns = []
+        self.pending_direction_turns = []
         self.node_buffer, self.edge_buffer = [], []
         self.next_edge = 0
 
@@ -205,6 +208,12 @@ class Builder:
         to = [int(v) for r, t, v in members if r == "to" and t == "w"]
         via_nodes = [int(v) for r, t, v in members if r == "via" and t == "n"]
         via_ways = [int(v) for r, t, v in members if r == "via" and t == "w"]
+        if len(frm) == 1 and not to and not via_ways and len(via_nodes) == 1 \
+                and kind in ("no_left_turn", "no_right_turn", "no_straight_on", "no_u_turn"):
+            # A ban given by direction only (the "to" road was never mapped): decided from the bearings at the
+            # junction once all roads are read (resolve_direction_turns), the road itself stays open.
+            self.pending_direction_turns.append((kind, via_nodes[0], frm[0]))
+            return
         if len(frm) != 1 or len(to) != 1 or kind not in TURN_TYPES:
             uncertain = frm or to
             if uncertain:
@@ -213,20 +222,197 @@ class Builder:
             return
         if len(via_nodes) == 1 and not via_ways:
             via = via_nodes[0]
-        elif len(via_ways) == 1 and not via_nodes:
-            via, to = 0, via_ways
-            self.stats["conservatively_blocked_via_way"] += 1
+        elif via_ways:
+            # Needs the roads' junctions, which are only all known once every way is read: resolved in finish().
+            self.pending_via_way_turns.append((kind, frm[0], via_ways, to[0]))
+            return
         else:
             self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm[0],))
             self.stats["conservatively_blocked_incomplete_turn"] += 1
             return
         # Conditional turns deliberately enforce the restrictive policy all week,
         # until a time-aware on-road matcher is independently validated.
+        # A U-turn between two different roads (the halves of a dual carriageway, a road and its slip) is an
+        # ordinary from->to move for the router: policies 3/4 only act when from and to are the same road.
+        same_road = frm[0] == to[0]
+        if kind in ("no_u_turn", "only_u_turn") and not same_road:
+            # Mappers also tag the straight continuation from one way into the next as a "U-turn": whether this
+            # really turns back is decided from the geometry once all roads are read (resolve_u_turns).
+            self.pending_u_turns.append((kind, via, frm[0], to[0]))
+            return
         policy = 4 if kind == "only_u_turn" else 3 if kind == "no_u_turn" \
             else 2 if kind.startswith("only_") else 1
         self.db.execute("INSERT INTO restrictions VALUES (?,?,?,?)",
                         (via, frm[0], to[0], policy))
         self.stats["turns"] += 1
+
+    # Signed turn angle at a junction (positive = right) that a "no_<direction>" without a "to" road bans.
+    DIRECTION_RANGES = {"no_left_turn": (-165, -25), "no_right_turn": (25, 165),
+                        "no_straight_on": (-25, 25), "no_u_turn": (135, 180)}
+
+    def resolve_direction_turns(self):
+        """no_left_turn / no_right_turn / no_straight_on / no_u_turn that name only the road they start on: ban every
+        move from that road at the junction whose turn angle lies in the named direction. If the road never reaches
+        the junction (or the junction has no other exit) the road is blocked as before."""
+        pending, self.pending_direction_turns = self.pending_direction_turns, []
+        if not pending:
+            return
+        vias = {p[1] for p in pending}
+        arriving, leaving = {}, {}
+        for way, src, dst in self.db.execute("SELECT way,src,dst FROM edges"):
+            if dst in vias:
+                arriving.setdefault((way, dst), set()).add(src)
+            if src in vias:
+                leaving.setdefault(src, set()).add((way, dst))
+        coords = {}
+
+        def at(node):
+            if node not in coords:
+                coords[node] = self.db.execute("SELECT lat,lon FROM nodes WHERE id=?", (node,)).fetchone()
+            return coords[node]
+
+        def bearing(a, b):
+            (la, lo), (lb, ob) = at(a), at(b)
+            return math.degrees(math.atan2((ob - lo) * math.cos(math.radians(la)), lb - la))
+
+        for kind, via, frm in pending:
+            low, high = self.DIRECTION_RANGES[kind]
+            rows, known = set(), at(via) is not None
+            for prev in arriving.get((frm, via), ()):
+                if not known or at(prev) is None:
+                    continue
+                for way, nxt in leaving.get(via, ()):
+                    if at(nxt) is None:
+                        continue
+                    angle = (bearing(via, nxt) - bearing(prev, via) + 180) % 360 - 180
+                    if kind == "no_u_turn":
+                        banned = low <= abs(angle) <= high
+                    else:
+                        banned = low <= angle <= high
+                    if banned:
+                        rows.add((via, frm, way, 1))
+            if not arriving.get((frm, via)):
+                self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm,))
+                self.stats["conservatively_blocked_incomplete_turn"] += 1
+                continue
+            self.db.executemany("INSERT INTO restrictions VALUES (?,?,?,?)", sorted(rows))
+            self.stats["direction_only_turns_modelled"] += 1
+
+    U_TURN_DEGREES = 135
+
+    def resolve_u_turns(self):
+        """U-turn relations between two different roads: ban (or force) the move only where it really turns back."""
+        pending, self.pending_u_turns = self.pending_u_turns, []
+        if not pending:
+            return
+        vias = {p[1] for p in pending}
+        arriving, leaving = {}, {}
+        for way, src, dst in self.db.execute("SELECT way,src,dst FROM edges"):
+            if dst in vias:
+                arriving.setdefault((way, dst), set()).add(src)
+            if src in vias:
+                leaving.setdefault((way, src), set()).add(dst)
+        coords = {}
+
+        def at(node):
+            if node not in coords:
+                coords[node] = self.db.execute("SELECT lat,lon FROM nodes WHERE id=?", (node,)).fetchone()
+            return coords[node]
+
+        def bearing(a, b):
+            (la, lo), (lb, ob) = at(a), at(b)
+            return math.degrees(math.atan2((ob - lo) * math.cos(math.radians(la)), lb - la))
+
+        for kind, via, frm, to in pending:
+            turned_back = False
+            for prev in arriving.get((frm, via), ()):
+                for nxt in leaving.get((to, via), ()):
+                    if at(via) is None or at(prev) is None or at(nxt) is None:
+                        continue
+                    turn = abs((bearing(via, nxt) - bearing(prev, via) + 180) % 360 - 180)
+                    turned_back = turned_back or turn >= self.U_TURN_DEGREES
+            if not turned_back:
+                self.stats["u_turn_tag_on_straight_continuation"] += 1
+                continue
+            self.db.execute("INSERT INTO restrictions VALUES (?,?,?,?)",
+                            (via, frm, to, 2 if kind == "only_u_turn" else 1))
+            self.stats["turns"] += 1
+
+    SHORT_CONNECTOR_METRES = 50
+
+    def resolve_via_way_turns(self):
+        """Model restrictions that run through connecting roads (via ways) with per-junction rules.
+
+        A router that decides one junction at a time cannot see the whole manoeuvre, so a rule is placed on one
+        hop of it and the hop that harms fewer legal routes is chosen:
+        no_*:   ban the move from the first road into the connector (harms legal routes that continue onto other
+                roads after the connector), or ban the move from the connector onto the last road (harms legal
+                routes that join the connector from other roads). The side with fewer such other roads wins; a tie
+                goes to the first hop.
+        only_*: at the junction where the first road meets the connector, the connector is the only move; for a
+                short connector (<= 50 m) the move from it onto the last road is the only one too.
+        A connector that is not in the car graph means no car can make the move: nothing is needed. When no junction
+        can be found the first road stays blocked, as before."""
+        pending, self.pending_via_way_turns = self.pending_via_way_turns, []
+        if not pending:
+            return
+        wanted = set()
+        for _, frm, vias, to in pending:
+            wanted.add(frm)
+            wanted.add(to)
+            wanted.update(vias)
+        nodes, metres = {}, Counter()
+        for way, src, dst, m in self.db.execute("SELECT way,src,dst,metres FROM edges"):
+            if way in wanted:
+                nodes.setdefault(way, set()).update((src, dst))
+                metres[way] += m
+        # Roads meeting at every junction of a connector (second pass, only for those junctions).
+        junctions = set()
+        for _, frm, vias, to in pending:
+            for via in vias:
+                if via in nodes:
+                    junctions |= nodes[via]
+        meeting = {}
+        for way, src, dst in self.db.execute("SELECT way,src,dst FROM edges"):
+            if src in junctions:
+                meeting.setdefault(src, set()).add(way)
+            if dst in junctions:
+                meeting.setdefault(dst, set()).add(way)
+        for kind, frm, vias, to in pending:
+            vias = [v for v in vias if v in nodes]
+            if not vias:
+                self.stats["via_way_turn_not_drivable"] += 1
+                continue
+            first = [(j, frm, v) for v in vias for j in sorted(nodes.get(frm, set()) & nodes[v])]
+            last = [(j, v, to) for v in vias for j in sorted(nodes[v] & nodes.get(to, set()))
+                    if not any(j == f[0] and v == f[2] for f in first)]
+            if kind.startswith("only_"):
+                rows = [(j, a, b, 2) for j, a, b in first]
+                if rows and len(vias) == 1 and metres[vias[0]] <= self.SHORT_CONNECTOR_METRES:
+                    rows += [(j, a, b, 2) for j, a, b in last]
+            else:
+                # An "only" rule that names this very move allows it (e.g. only_right_turn into the connector next
+                # to a no_u_turn through it): that first hop must not be banned.
+                allowed = {tuple(r) for r in self.db.execute(
+                    "SELECT via,from_way,to_way FROM restrictions WHERE policy IN (2,4)")}
+                had_first = bool(first)
+                first = [h for h in first if h not in allowed]
+                if had_first and not first and not last:
+                    self.stats["via_way_turn_left_to_only_rule"] += 1
+                    continue
+                others = lambda hops: sum(len(meeting.get(j, set()) - {frm, to, a, b}) for j, a, b in hops)
+                # banning the first hop harms routes leaving the connector elsewhere; banning the last hop harms
+                # routes joining it elsewhere
+                if first and (not last or others(last) <= others(first)):
+                    rows = [(j, a, b, 1) for j, a, b in first]
+                else:
+                    rows = [(j, a, b, 1) for j, a, b in last]
+            if not rows:
+                self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm,))
+                self.stats["conservatively_blocked_via_way"] += 1
+                continue
+            self.db.executemany("INSERT INTO restrictions VALUES (?,?,?,?)", rows)
+            self.stats["via_way_turns_modelled"] += 1
 
     def flush(self):
         if self.node_buffer:
@@ -238,6 +424,9 @@ class Builder:
 
     def finish(self, tag, source_sha, min_edges=1):
         self.flush()
+        self.resolve_via_way_turns()
+        self.resolve_u_turns()
+        self.resolve_direction_turns()
         self.stats["edges"] = self.next_edge
         self.stats["nodes"] = self.db.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
         self.stats["places"] = self.db.execute("SELECT COUNT(*) FROM places").fetchone()[0]
