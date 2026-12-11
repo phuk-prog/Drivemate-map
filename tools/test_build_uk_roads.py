@@ -94,7 +94,7 @@ class UkGraphTests(unittest.TestCase):
             b=uk.Builder(Path(tmp)/"graph.sqlite")
             b.way(400,{"highway":"residential"},[(40,52.0,-1.0),(41,52.001,-1.0)])
             b.way(401,{"highway":"residential"},[(42,52.01,-1.0),(43,52.011,-1.0)])  # not connected to 400
-            b.way(402,{"highway":"residential"},[(43,52.011,-1.0),(44,52.012,-1.0)])
+            b.way(402,{"highway":"residential"},[(45,52.02,-1.0),(46,52.021,-1.0)])
             b.turn({"type":"restriction","restriction":"no_right_turn"},
                    [("from","w",400),("via","w",401),("to","w",402)])
             b.finish("uk-map-20261122T084645Z-9013a4487fa6","0"*64,min_edges=1)
@@ -115,6 +115,41 @@ class UkGraphTests(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM blocked_ways").fetchone()[0],0)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM restrictions").fetchone()[0],0)
         self.assertEqual(stats["via_way_turn_not_drivable"],1)
+
+    def test_u_turn_between_two_roads_is_a_plain_ban(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b=uk.Builder(Path(tmp)/"graph.sqlite")
+            b.way(600,{"highway":"primary","oneway":"yes"},[(60,52.0,-1.0),(61,52.001,-1.0)])
+            b.way(601,{"highway":"primary","oneway":"yes"},[(61,52.001,-1.0),(62,52.0,-1.0001)])
+            b.way(602,{"highway":"primary"},[(61,52.001,-1.0),(63,52.002,-1.0)])
+            b.turn({"type":"restriction","restriction":"no_u_turn"},[("from","w",600),("via","n",61),("to","w",601)])
+            b.turn({"type":"restriction","restriction":"no_u_turn"},[("from","w",602),("via","n",61),("to","w",602)])
+            b.finish("uk-map-20261122T084645Z-9013a4487fa6","0"*64,min_edges=1)
+            with sqlite3.connect(Path(tmp)/"graph.sqlite") as conn:
+                rules=set(conn.execute("SELECT via,from_way,to_way,policy FROM restrictions"))
+        self.assertIn((61,600,601,1),rules)   # different roads: banned like any other turn
+        self.assertIn((61,602,602,3),rules)   # same road: still the U-turn policy
+
+    def test_no_turn_through_a_connector_bans_the_hop_that_harms_fewer_routes(self):
+        def rules(extra_exit):
+            with tempfile.TemporaryDirectory() as tmp:
+                b=uk.Builder(Path(tmp)/"graph.sqlite")
+                b.way(700,{"highway":"residential"},[(70,52.0,-1.0),(71,52.001,-1.0)])           # first road
+                b.way(701,{"highway":"residential"},[(71,52.001,-1.0),(72,52.001,-0.9997)])      # connector
+                b.way(702,{"highway":"residential"},[(72,52.001,-0.9997),(73,52.002,-0.9997)])   # last road
+                if extra_exit:
+                    b.way(703,{"highway":"residential"},[(72,52.001,-0.9997),(74,52.0,-0.9995)]) # another way out
+                else:
+                    b.way(703,{"highway":"residential"},[(71,52.001,-1.0),(74,52.0,-0.9995)])    # another way in
+                b.turn({"type":"restriction","restriction":"no_left_turn"},
+                       [("from","w",700),("via","w",701),("to","w",702)])
+                b.finish("uk-map-20261122T084645Z-9013a4487fa6","0"*64,min_edges=1)
+                with sqlite3.connect(Path(tmp)/"graph.sqlite") as conn:
+                    return set(conn.execute("SELECT via,from_way,to_way,policy FROM restrictions"))
+        # the connector has another way out: banning the first hop would cut that, so the last hop is banned
+        self.assertEqual(rules(True),{(72,701,702,1)})
+        # the connector has another way in: banning the last hop would cut that, so the first hop is banned
+        self.assertEqual(rules(False),{(71,700,701,1)})
 
     def test_non_car_conditional_tags_do_not_remove_a_road(self):
         with tempfile.TemporaryDirectory() as tmp:
