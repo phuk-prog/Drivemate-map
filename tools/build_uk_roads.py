@@ -224,7 +224,10 @@ class Builder:
             return
         # Conditional turns deliberately enforce the restrictive policy all week,
         # until a time-aware on-road matcher is independently validated.
-        policy = 4 if kind == "only_u_turn" else 3 if kind == "no_u_turn" \
+        # A U-turn between two different roads (the halves of a dual carriageway, a road and its slip) is an
+        # ordinary from->to move for the router: policies 3/4 only act when from and to are the same road.
+        same_road = frm[0] == to[0]
+        policy = 4 if kind == "only_u_turn" and same_road else 3 if kind == "no_u_turn" and same_road \
             else 2 if kind.startswith("only_") else 1
         self.db.execute("INSERT INTO restrictions VALUES (?,?,?,?)",
                         (via, frm[0], to[0], policy))
@@ -233,13 +236,18 @@ class Builder:
     SHORT_CONNECTOR_METRES = 50
 
     def resolve_via_way_turns(self):
-        """Model restrictions that run through connecting roads (via ways), exactly where the first road meets them.
+        """Model restrictions that run through connecting roads (via ways) with per-junction rules.
 
-        no_*: the move from the first road into a connecting road is what starts the forbidden manoeuvre, so that
-        move is banned (this can also ban a legal move into the same connector, never the road itself).
-        only_*: at the junction where the first road meets the connector, the connector is the only move; for a short
-        connector (<= 50 m) the move from it onto the last road is the only one too. Rules are per junction, so
-        the first road stays usable. When no junction can be found the first road stays blocked, as before."""
+        A router that decides one junction at a time cannot see the whole manoeuvre, so a rule is placed on one
+        hop of it and the hop that harms fewer legal routes is chosen:
+        no_*:   ban the move from the first road into the connector (harms legal routes that continue onto other
+                roads after the connector), or ban the move from the connector onto the last road (harms legal
+                routes that join the connector from other roads). The side with fewer such other roads wins; a tie
+                goes to the first hop.
+        only_*: at the junction where the first road meets the connector, the connector is the only move; for a
+                short connector (<= 50 m) the move from it onto the last road is the only one too.
+        A connector that is not in the car graph means no car can make the move: nothing is needed. When no junction
+        can be found the first road stays blocked, as before."""
         pending, self.pending_via_way_turns = self.pending_via_way_turns, []
         if not pending:
             return
@@ -253,20 +261,38 @@ class Builder:
             if way in wanted:
                 nodes.setdefault(way, set()).update((src, dst))
                 metres[way] += m
+        # Roads meeting at every junction of a connector (second pass, only for those junctions).
+        junctions = set()
+        for _, frm, vias, to in pending:
+            for via in vias:
+                if via in nodes:
+                    junctions |= nodes[via]
+        meeting = {}
+        for way, src, dst in self.db.execute("SELECT way,src,dst FROM edges"):
+            if src in junctions:
+                meeting.setdefault(src, set()).add(way)
+            if dst in junctions:
+                meeting.setdefault(dst, set()).add(way)
         for kind, frm, vias, to in pending:
             vias = [v for v in vias if v in nodes]
             if not vias:
-                # The connecting road is not in the car graph (footway, service gate...): no car can make this move.
                 self.stats["via_way_turn_not_drivable"] += 1
                 continue
-            rows = []
-            for via in vias:
-                for junction in sorted(nodes.get(frm, set()) & nodes.get(via, set())):
-                    rows.append((junction, frm, via, 1 if kind.startswith("no_") else 2))
-            if rows and kind.startswith("only_") and len(vias) == 1 and metres[vias[0]] <= self.SHORT_CONNECTOR_METRES:
-                first = {r[0] for r in rows}
-                for junction in sorted((nodes.get(vias[0], set()) & nodes.get(to, set())) - first):
-                    rows.append((junction, vias[0], to, 2))
+            first = [(j, frm, v) for v in vias for j in sorted(nodes.get(frm, set()) & nodes[v])]
+            last = [(j, v, to) for v in vias for j in sorted(nodes[v] & nodes.get(to, set()))
+                    if not any(j == f[0] and v == f[2] for f in first)]
+            if kind.startswith("only_"):
+                rows = [(j, a, b, 2) for j, a, b in first]
+                if rows and len(vias) == 1 and metres[vias[0]] <= self.SHORT_CONNECTOR_METRES:
+                    rows += [(j, a, b, 2) for j, a, b in last]
+            else:
+                others = lambda hops: sum(len(meeting.get(j, set()) - {frm, to, a, b}) for j, a, b in hops)
+                # banning the first hop harms routes leaving the connector elsewhere; banning the last hop harms
+                # routes joining it elsewhere
+                if first and (not last or others(last) <= others(first)):
+                    rows = [(j, a, b, 1) for j, a, b in first]
+                else:
+                    rows = [(j, a, b, 1) for j, a, b in last]
             if not rows:
                 self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm,))
                 self.stats["conservatively_blocked_via_way"] += 1
