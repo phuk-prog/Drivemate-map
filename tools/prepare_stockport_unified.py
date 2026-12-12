@@ -52,7 +52,7 @@ def main():
         print('Stockport XML bytes',xml.stat().st_size,flush=True)
         if xml.stat().st_size>160_000_000:raise ValueError("Stockport extract exceeds bounded XML pilot")
         digest=hashlib.sha256(xml.read_bytes()).hexdigest()
-        compile_tiles(xml,out,digest,max_source_bytes=160_000_000)
+        compile_tiles(xml,out,digest,max_source_bytes=160_000_000,exact_via_ways=True)
         meta=json.loads((out/"manifest.json").read_text())
         meta.update({"scope":"stockport-unified-pilot" if a.region=="stockport" else "regional-unified-pilot","region_id":a.region,"parent_source_tag":TAG,"parent_source_sha256":m["sha256"],"bbox":bbox})
         (out/"manifest.json").write_text(json.dumps(meta,separators=(",",":"),sort_keys=True))

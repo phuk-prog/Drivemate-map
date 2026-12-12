@@ -62,7 +62,7 @@ def camera_direction(tags,refs,at,coords):
     a,b=(at,at+1) if at+1<len(refs) else (at-1,at)
     deg=bearing(coords[refs[a]],coords[refs[b]])
     return round((deg+(180 if d=="backward" else 0))%360)
-def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
+def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000,exact_via_ways=False):
     if not 0<max_source_bytes<=160_000_000 or Path(source).stat().st_size>max_source_bytes:raise ValueError('Bounded source exceeds limit')
     raw=Path(source).read_bytes()
     if len(raw)>max_source_bytes or digest(raw)!=expected_sha:raise ValueError("Unverified or oversized pilot source")
@@ -85,7 +85,7 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
             entry=[label,round(lat*SCALE),round(lon*SCALE),"address" if number and street else "postcode",postcode]
             tile(key(lat,lon))["places"].append(entry)
     with tempfile.TemporaryDirectory() as td:
-        b=Builder(Path(td)/"roads.sqlite")
+        b=Builder(Path(td)/"roads.sqlite");b.exact_via_ways=exact_via_ways
         for n in root.findall("node"):
             i=int(n.attrib["id"]);t=tags(n);b.node(*nodes[i],t);address(t,nodes[i][1],nodes[i][2])
             if t.get("highway") in ("traffic_signals","crossing","speed_camera") or t.get("traffic_calming"):
@@ -184,6 +184,7 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
             for via,frm,to,policy in db.execute("SELECT via,from_way,to_way,policy FROM restrictions"):
                 if via==0:global_rules.setdefault(str(frm),[]).append([to,policy])
                 elif via in records:records[via][4].append([frm,to,policy])
+            via_rules=sorted([int(x) for x in path.split()] for path, in db.execute("SELECT path FROM via_way_rules"))
             for name,lat,lon,kind in db.execute("SELECT name,lat,lon,kind FROM places"):
                 tile(key(lat,lon))["places"].append([name,round(lat*SCALE),round(lon*SCALE),kind])
     out=Path(out);out.mkdir(parents=True,exist_ok=True)
@@ -197,7 +198,7 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
             for e in n[3]:
                 if e[2]!=k:crossing[e[2]]=min(crossing.get(e[2],e[5]),e[5])
         catalog[k]={"name":name,"bytes":len(blob),"sha256":digest(blob),"nodes":len(t["nodes"]),"edges":sum(len(n[3]) for n in t["nodes"]),"crossing_ms":crossing}
-    manifest={"format":FORMAT,"scope":"pilot","geometry_contract":"way-node-segments-v1","source_sha256":expected_sha,"license":"ODbL-1.0","attribution":"© OpenStreetMap contributors","cell_microdegrees":CELL,"global_rules":global_rules,"tiles":catalog,"road_validated":False,"stats":stats}
+    manifest={"format":FORMAT,"scope":"pilot","geometry_contract":"way-node-segments-v1","source_sha256":expected_sha,"license":"ODbL-1.0","attribution":"© OpenStreetMap contributors","cell_microdegrees":CELL,"global_rules":global_rules,**({"via_rules":via_rules} if via_rules else {}),"tiles":catalog,"road_validated":False,"stats":stats}
     data=packed(manifest);(out/"manifest.json").write_bytes(data)
     print(json.dumps({"manifest_sha256":digest(data),"tiles":len(catalog),"compressed_tile_bytes":sum(x["bytes"] for x in catalog.values()),"source_bytes":len(raw),"stats":stats,"lane_checks":lane_checks}))
     return manifest

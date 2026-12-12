@@ -89,6 +89,23 @@ class UkGraphTests(unittest.TestCase):
         self.assertIn((32,303,300,2),rules)
         self.assertNotIn(303,blocked)
 
+    def test_exact_via_way_mode_keeps_the_path_where_one_junction_rule_would_overreach(self):
+        for exact, expected_paths, expected_rows in ((False, [], 1), (True, [("700 701 702",)], 0)):
+            with tempfile.TemporaryDirectory() as tmp:
+                b=uk.Builder(Path(tmp)/"graph.sqlite");b.exact_via_ways=exact
+                # 700 must turn into connector 701; road 703 also feeds 701, so banning 701->702 would stop it too.
+                b.way(700,{"highway":"secondary","oneway":"yes"},[(70,52.000,-1.000),(71,52.001,-1.000)])
+                b.way(701,{"highway":"primary"},[(71,52.001,-1.000),(72,52.001,-0.9999)])
+                b.way(702,{"highway":"secondary","oneway":"yes"},[(72,52.001,-0.9999),(73,52.000,-0.9999)])
+                b.way(703,{"highway":"primary"},[(74,52.001,-1.001),(71,52.001,-1.000)])
+                b.way(704,{"highway":"primary"},[(72,52.001,-0.9999),(75,52.001,-0.999)])
+                b.turn({"type":"restriction","restriction":"only_right_turn"},[("from","w",700),("via","n",71),("to","w",701)])
+                b.turn({"type":"restriction","restriction":"no_u_turn"},[("from","w",700),("via","w",701),("to","w",702)])
+                b.finish("uk-map-20261122T084645Z-9013a4487fa6","0"*64,min_edges=1)
+                with sqlite3.connect(Path(tmp)/"graph.sqlite") as conn:
+                    self.assertEqual(conn.execute("SELECT path FROM via_way_rules").fetchall(),expected_paths)
+                    self.assertEqual(conn.execute("SELECT COUNT(*) FROM restrictions WHERE policy=1").fetchone()[0],expected_rows)
+
     def test_via_way_turn_without_a_junction_keeps_the_road_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
             b=uk.Builder(Path(tmp)/"graph.sqlite")

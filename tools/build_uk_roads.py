@@ -124,7 +124,10 @@ class Builder:
             CREATE TABLE blocked_ways(id INTEGER PRIMARY KEY);
             CREATE TABLE places(name TEXT NOT NULL COLLATE NOCASE, lat REAL NOT NULL,
                 lon REAL NOT NULL, kind TEXT NOT NULL);
+            CREATE TABLE via_way_rules(path TEXT NOT NULL);
         """)
+        # True only for packs whose router checks a restriction against the route's own history.
+        self.exact_via_ways = False
         self.stats = Counter()
         self.pending_via_way_turns = []
         self.pending_u_turns = []
@@ -379,6 +382,7 @@ class Builder:
             if dst in junctions:
                 meeting.setdefault(dst, set()).add(way)
         for kind, frm, vias, to in pending:
+            declared = vias
             vias = [v for v in vias if v in nodes]
             if not vias:
                 self.stats["via_way_turn_not_drivable"] += 1
@@ -407,12 +411,34 @@ class Builder:
                     rows = [(j, a, b, 1) for j, a, b in first]
                 else:
                     rows = [(j, a, b, 1) for j, a, b in last]
+            if self.exact_via_ways and kind.startswith("no_") and rows and \
+                    sum(len(meeting.get(j, set()) - {frm, to, a, b}) for j, a, b, _ in rows):
+                # One junction rule would also stop legal traffic that joins or leaves there.
+                path = self.via_way_path(frm, declared, to, nodes)
+                if path:
+                    self.db.execute("INSERT INTO via_way_rules VALUES (?)", (" ".join(map(str, path)),))
+                    self.stats["via_way_turns_kept_as_paths"] += 1
+                    continue
             if not rows:
                 self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm,))
                 self.stats["conservatively_blocked_via_way"] += 1
                 continue
             self.db.executemany("INSERT INTO restrictions VALUES (?,?,?,?)", rows)
             self.stats["via_way_turns_modelled"] += 1
+
+    @staticmethod
+    def via_way_path(frm, vias, to, nodes):
+        """[from, via roads in driving order, to] when they connect end to end, else None."""
+        path, left = [frm], list(vias)
+        while left:
+            step = next((v for v in left if v in nodes and nodes.get(path[-1], set()) & nodes[v]), None)
+            if step is None:
+                return None
+            path.append(step)
+            left.remove(step)
+        if not nodes.get(path[-1], set()) & nodes.get(to, set()) or len(set(path + [to])) != len(path) + 1:
+            return None
+        return path + [to]
 
     def flush(self):
         if self.node_buffer:
