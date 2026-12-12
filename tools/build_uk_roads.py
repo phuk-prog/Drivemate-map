@@ -43,6 +43,16 @@ def digest(path):
     return h.hexdigest()
 
 
+def driveway_without_explicit_access(tags):
+    """A service=driveway is private land (OSM wiki: a driveway is a service road leading to a residence, property or
+    place of business). Without an explicit yes/permissive car tag it is not a car route, so it cannot act as a
+    through connector between public roads."""
+    if tags.get("highway") != "service" or tags.get("service") != "driveway":
+        return False
+    return not any(tags.get(key) in ("yes", "permissive") for key in
+                    ("access", "vehicle", "motor_vehicle", "motorcar"))
+
+
 def access(tags):
     answer = True
     for key in ("access", "vehicle", "motor_vehicle", "motorcar"):
@@ -152,6 +162,9 @@ class Builder:
             return
         if tags.get("area") == "yes" or access(tags) is not True or direction(tags) is None:
             self.stats["excluded_access_or_direction"] += 1
+            return
+        if driveway_without_explicit_access(tags):
+            self.stats["excluded_driveway_without_explicit_access"] += 1
             return
         if car_conditional(tags):
             self.stats["excluded_conditional_access_or_direction"] += 1

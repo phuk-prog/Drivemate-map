@@ -201,6 +201,24 @@ class UkGraphTests(unittest.TestCase):
             self.assertEqual(stats["edges"],2)
             self.assertEqual(stats["excluded_conditional_access_or_direction"],1)
 
+    def test_driveway_is_not_a_through_connector_without_explicit_access(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b=uk.Builder(Path(tmp)/"graph.sqlite")
+            p1=(30, 52.000,-1.00)
+            p2=(31, 52.001,-1.00)
+            p3=(32, 52.002,-1.00)
+            p4=(33, 52.001,-0.999)
+            b.way(300,{"highway":"primary","name":"Main Road"},[p1,p2,p3])
+            # A private driveway with no access tag is private land: not a car route (OSM wiki: service=driveway).
+            b.way(301,{"highway":"service","service":"driveway","oneway":"yes"},[p2,p4])
+            # A driveway that says explicitly that cars may use it stays routable.
+            b.way(302,{"highway":"service","service":"driveway","oneway":"yes","access":"yes"},[p3,p4])
+            stats=b.finish("uk-map-20261122T084645Z-9013a4487fa6","0"*64,min_edges=1)
+            with sqlite3.connect(Path(tmp)/"graph.sqlite") as conn:
+                ways={row[0] for row in conn.execute("SELECT DISTINCT way FROM edges")}
+            self.assertEqual(ways,{300,302})
+            self.assertEqual(stats["excluded_driveway_without_explicit_access"],1)
+
     def test_car_conditional_keys(self):
         self.assertTrue(uk.car_conditional({"access:conditional":"no @ (Mo-Fr)"}))
         self.assertTrue(uk.car_conditional({"motor_vehicle:forward:conditional":"no @ (Sa)"}))
