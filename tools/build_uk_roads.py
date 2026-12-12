@@ -43,14 +43,22 @@ def digest(path):
     return h.hexdigest()
 
 
+DRIVEWAY_FLAG = 8
+
+
 def driveway_without_explicit_access(tags):
     """A service=driveway is private land (OSM wiki: a driveway is a service road leading to a residence, property or
-    place of business). Without an explicit yes/permissive car tag it is not a car route, so it cannot act as a
-    through connector between public roads."""
+    place of business). Without an explicit yes/permissive car tag its edges are flagged DRIVEWAY_FLAG and kept in the
+    graph: a route may use one only as its first or last leg, never as a through connector (driveway_legs_allowed)."""
     if tags.get("highway") != "service" or tags.get("service") != "driveway":
         return False
     return not any(tags.get(key) in ("yes", "permissive") for key in
                     ("access", "vehicle", "motor_vehicle", "motorcar"))
+
+
+def driveway_legs_allowed(flags):
+    """flags: the edge flags of a route, in travel order. A driveway edge may be the first or the last leg only."""
+    return not any(f & DRIVEWAY_FLAG for f in flags[1:-1])
 
 
 def access(tags):
@@ -163,9 +171,7 @@ class Builder:
         if tags.get("area") == "yes" or access(tags) is not True or direction(tags) is None:
             self.stats["excluded_access_or_direction"] += 1
             return
-        if driveway_without_explicit_access(tags):
-            self.stats["excluded_driveway_without_explicit_access"] += 1
-            return
+        driveway = driveway_without_explicit_access(tags)
         if car_conditional(tags):
             self.stats["excluded_conditional_access_or_direction"] += 1
             return
@@ -189,7 +195,9 @@ class Builder:
             return
         flags = (1 if highway in ("motorway", "motorway_link") else 0) | (
             2 if tags.get("toll:motorcar", tags.get("toll")) == "yes" else 0) | (
-            4 if ferry else 0)
+            4 if ferry else 0) | (DRIVEWAY_FLAG if driveway else 0)
+        if driveway:
+            self.stats["driveway_without_explicit_access"] += 1
         name = road_name(tags.get("name") or tags.get("ref"))
         d = "B" if ferry else direction(tags)
         self.node_buffer.extend(refs)
