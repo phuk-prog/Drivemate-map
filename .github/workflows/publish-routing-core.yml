@@ -46,4 +46,4 @@ jobs:
             echo "Routing data is owner-approved, not independently road-validated."
           } > notes.md
           gh release create "$release" parts/* --repo "$GITHUB_REPOSITORY" --title "Routing core $tag" \
-            --notes-file notes.md --prerelease --target "$GITHUB_SHA"
+            --notes-file notes.md --prerelease --target main
