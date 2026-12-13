@@ -1,0 +1,43 @@
+# Builds UK section 6 (never published: the nightly build dies on it) to prove a fix. Publishes nothing.
+name: Section 6 check
+on:
+  push:
+    branches: [fix/section-6]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install map tools, free disk and add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 16G /mnt/uk-swap && sudo chmod 600 /mnt/uk-swap && sudo mkswap /mnt/uk-swap && sudo swapon /mnt/uk-swap
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          free -g && df -h / /mnt
+      - name: Restore the UK source of the newest display tiles
+        run: python3 tools/uk_restore_for_tiles.py --dest cache
+      - name: Build section 6
+        run: |
+          gh release download map-current --pattern uk-hints.json --dir . --clobber 2>/dev/null || echo '{"splitLeaves": []}' > uk-hints.json
+          (while true; do echo "MEM $(date +%T) $(free -m | awk '/Mem/{m=$3} /Swap/{s=$3} END{print "used="m"MB swap="s"MB"}') disk=$(df --output=avail -BG / | tail -1 | tr -d ' ')"; sleep 20; done) &
+          python3 -c 'import json;s=json.load(open("cache/source-release.json"));print(s["source_release"]);print(s["source_sha256"])' > src.txt
+          python3 tools/uk_region_packs.py build --pbf cache/united-kingdom.osm.pbf \
+            --source-tag "$(sed -n 1p src.txt)" --source-sha256 "$(sed -n 2p src.txt)" \
+            --tag section6-check --shard 6 --shards 16 --out out --hints uk-hints.json
+          kill %1
+      - name: Check the section is complete
+        if: always()
+        run: python3 tools/map_refresh_guard.py shards out "[6]" --allow-empty && ls -l out | head -80
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: section-6-report
+          path: out/shard-*.json
+          if-no-files-found: warn
+          retention-days: 14
