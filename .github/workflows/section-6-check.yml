@@ -29,7 +29,7 @@ jobs:
           python3 -c 'import json;s=json.load(open("cache/source-release.json"));print(s["source_release"]);print(s["source_sha256"])' > src.txt
           python3 tools/uk_region_packs.py build --pbf cache/united-kingdom.osm.pbf \
             --source-tag "$(sed -n 1p src.txt)" --source-sha256 "$(sed -n 2p src.txt)" \
-            --tag section6-check --shard 6 --shards 16 --out out --hints uk-hints.json
+            --tag dmregion-uk-20261213T1500Z-s6 --shard 6 --shards 16 --out out --hints uk-hints.json
           kill %1
       - name: Check the section is complete
         if: always()
