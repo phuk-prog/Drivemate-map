@@ -1,5 +1,5 @@
-# Builds UK section 6 (never published: the nightly build dies on it) to prove a fix. Publishes nothing.
-name: Section 6 check
+# Builds all 16 UK sections and the catalog from them, to prove a fix. Publishes nothing.
+name: All sections check
 on:
   push:
     branches: [fix/section-6]
@@ -9,6 +9,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -22,22 +26,52 @@ jobs:
           free -g && df -h / /mnt
       - name: Restore the UK source of the newest display tiles
         run: python3 tools/uk_restore_for_tiles.py --dest cache
-      - name: Build section 6
+      - name: Build this section
         run: |
           gh release download map-current --pattern uk-hints.json --dir . --clobber 2>/dev/null || echo '{"splitLeaves": []}' > uk-hints.json
           (while true; do echo "MEM $(date +%T) $(free -m | awk '/Mem/{m=$3} /Swap/{s=$3} END{print "used="m"MB swap="s"MB"}') disk=$(df --output=avail -BG / | tail -1 | tr -d ' ')"; sleep 20; done) &
           python3 -c 'import json;s=json.load(open("cache/source-release.json"));print(s["source_release"]);print(s["source_sha256"])' > src.txt
           python3 tools/uk_region_packs.py build --pbf cache/united-kingdom.osm.pbf \
             --source-tag "$(sed -n 1p src.txt)" --source-sha256 "$(sed -n 2p src.txt)" \
-            --tag dmregion-uk-20261213T1500Z-s6 --shard 6 --shards 16 --out out --hints uk-hints.json
+            --tag dmregion-uk-20261213T1500Z-s${{ matrix.shard }} --shard ${{ matrix.shard }} --shards 16 --out out --hints uk-hints.json
           kill %1
       - name: Check the section is complete
         if: always()
-        run: python3 tools/map_refresh_guard.py shards out "[6]" --allow-empty && ls -l out | head -80
+        run: python3 tools/map_refresh_guard.py shards out "[${{ matrix.shard }}]" --allow-empty && ls -l out | head -80
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: section-6-report
+          name: uk-shard-${{ matrix.shard }}
           path: out/shard-*.json
           if-no-files-found: warn
           retention-days: 14
+  catalog:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: uk-shard-*
+          path: shards
+          merge-multiple: true
+      - name: Build the catalog from all sections (not signed, not published)
+        run: |
+          python3 tools/map_refresh_guard.py shards shards "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]"
+          python3 - <<'PY'
+          import glob, json
+          e = [x for f in glob.glob("shards/shard-*.json") for x in json.load(open(f))["entries"]]
+          f = [x for g in glob.glob("shards/shard-*.json") for x in json.load(open(g))["failures"]]
+          print("packs", len(e), "bytes", sum(x["bytes"] for x in e), "failed", len(f))
+          for x in f: print("FAILED", x["id"], x["error"][-120:])
+          open("src.txt", "w").write(e[0]["parentSourceSha256"])
+          PY
+          python3 tools/map_catalog.py build --tiles-tag tiles-20261213T0000Z --tiles-asset united-kingdom.pmtiles \
+            --tiles-bytes 1 --tiles-sha256 "$(printf 'a%.0s' {1..64})" --source-tag uk-map-20261213T000000Z-000000000000 \
+            --source-sha256 "$(cat src.txt)" --regions-tag dmregion-uk-20261213T1500Z --entries shards --out catalog.json
+          ls -l catalog.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-catalog
+          path: catalog.json
