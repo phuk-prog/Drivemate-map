@@ -1,0 +1,49 @@
+name: Publish routing core
+# Builds DriveMate's long-distance routing files from the tested UK map copy and publishes them for the app to
+# download. Runs when this branch is pushed; the code and map copy are the pinned Drivemate-build commit below.
+on:
+  push:
+    branches: [release/routing-core]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      APP_COMMIT: be0089b97613ab513d703c8ff1cb65f4f4a29351
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: phuk-prog/Drivemate-build
+          ref: be0089b97613ab513d703c8ff1cb65f4f4a29351
+      - name: Tools, map copy and its builder
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool libsqlite3-dev
+          pip install -q osmium
+          bash lab/uk/roads.sh
+          repo=$(python3 -c "import json;print(json.load(open('lab/uk/snapshot.json'))['builder_repository'])")
+          ref=$(python3 -c "import json;print(json.load(open('lab/uk/snapshot.json'))['builder_ref'])")
+          git init -q map-builder && git -C map-builder fetch -q --depth 1 "https://github.com/$repo" "$ref"
+          git -C map-builder checkout -q FETCH_HEAD
+      - name: Build the core and road facts
+        run: |
+          g++ -std=c++17 -O3 -march=native lab/core/build_core.cpp -lsqlite3 -o build_core
+          python3 lab/core/export.py data/roads.osm.pbf map-builder data/core.sqlite
+          ./build_core data/core.sqlite data/uk.dmcore
+          rm data/core.sqlite
+      - name: Publish
+        run: |
+          tag=$(python3 -c "import json;print(json.load(open('lab/uk/snapshot.json'))['source_tag'])")
+          sha=$(python3 -c "import json;print(json.load(open('lab/uk/snapshot.json'))['source_sha256'])")
+          python3 lab/core/publish.py parts "$tag" "$sha" data/uk.dmcore data/core.sqlite.ways | tee publish.txt
+          cat publish.txt >> "$GITHUB_STEP_SUMMARY"
+          release="routing-core-${GITHUB_RUN_NUMBER}-${tag#uk-map-}"
+          {
+            echo "DriveMate UK long-distance routing files, built from $tag (app code $APP_COMMIT)."
+            echo "Map data (c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright."
+            echo "Routing data is owner-approved, not independently road-validated."
+          } > notes.md
+          gh release create "$release" parts/* --repo "$GITHUB_REPOSITORY" --title "Routing core $tag" \
+            --notes-file notes.md --prerelease --target "$GITHUB_SHA"
