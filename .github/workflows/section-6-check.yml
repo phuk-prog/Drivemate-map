@@ -22,7 +22,8 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo fallocate -l 16G /mnt/uk-swap && sudo chmod 600 /mnt/uk-swap && sudo mkswap /mnt/uk-swap && sudo swapon /mnt/uk-swap
-          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          for try in 1 2 3; do sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool && break; sleep 30; done
+          osmium --version
           free -g && df -h / /mnt
       - name: Restore the UK source of the newest display tiles
         run: python3 tools/uk_restore_for_tiles.py --dest cache

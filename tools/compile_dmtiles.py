@@ -62,6 +62,17 @@ def camera_direction(tags,refs,at,coords):
     a,b=(at,at+1) if at+1<len(refs) else (at-1,at)
     deg=bearing(coords[refs[a]],coords[refs[b]])
     return round((deg+(180 if d=="backward" else 0))%360)
+MAX_CELL_BYTES=24_000_000                       # the phone's limit for one unpacked tile
+# Building details nothing on the phone reads from a shape; addresses are already kept as search places.
+SPARE_PREFIXES=("addr:","source","ref:","fhrs:","contact:")
+SPARE_KEYS={"wikidata","wikipedia","note","check_date","website","phone","opening_hours"}
+def slim_oversized(tiles,limit=MAX_CELL_BYTES):
+    """In a tile too big for the phone only, drop spare building details. Roads are never touched."""
+    for t in tiles.values():
+        if len(packed(t))<=limit:continue
+        for f in t["features"]:
+            if "building" in f[1] and "highway" not in f[1]:
+                f[1]={k:v for k,v in f[1].items() if not (k.startswith(SPARE_PREFIXES) or k in SPARE_KEYS)}
 def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
     if not 0<max_source_bytes<=160_000_000 or Path(source).stat().st_size>max_source_bytes:raise ValueError('Bounded source exceeds limit')
     raw=Path(source).read_bytes()
@@ -191,9 +202,11 @@ def compile_tiles(source,out,expected_sha,max_source_bytes=30_000_000):
                 tile(key(lat,lon))["places"].append([name,round(lat*SCALE),round(lon*SCALE),kind])
     out=Path(out);out.mkdir(parents=True,exist_ok=True)
     catalog={}
+    # Before anything is written: a building shared with a neighbouring tile must be identical in both.
+    slim_oversized(tiles)
     for k,t in sorted(tiles.items()):
         blob=gzip.compress(packed(t),compresslevel=9,mtime=0)
-        if len(blob)>8_000_000 or len(packed(t))>24_000_000:raise ValueError("Cell exceeds Android reader bounds "+k)
+        if len(blob)>8_000_000 or len(packed(t))>MAX_CELL_BYTES:raise ValueError("Cell exceeds Android reader bounds "+k)
         name=k+".dmt.gz";(out/name).write_bytes(blob)
         crossing={}
         for n in t["nodes"]:
