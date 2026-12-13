@@ -11,13 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      APP_COMMIT: be0089b97613ab513d703c8ff1cb65f4f4a29351
+      APP_COMMIT: 9018e51f406d7a191642b0a3894ff3002ce13e4b
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: phuk-prog/Drivemate-build
-          ref: be0089b97613ab513d703c8ff1cb65f4f4a29351
+          ref: 9018e51f406d7a191642b0a3894ff3002ce13e4b
       - name: Tools, map copy and its builder
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool libsqlite3-dev
