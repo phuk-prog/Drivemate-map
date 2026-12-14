@@ -212,6 +212,14 @@ class UkGraphTests(unittest.TestCase):
         self.assertTrue(uk.car_conditional(
             {"motor_vehicle:conditional":"no @ (weight>7.5); no @ (Mo-Fr 08:00-09:00)"}))
 
+    def test_a_rule_for_one_direction_leaves_the_other_open(self):
+        self.assertEqual(uk.closed_directions({"motor_vehicle:forward:conditional": "no @ (07:00-19:00)"}), {"F"})
+        self.assertEqual(uk.closed_directions({"access:backward:conditional": "no @ (07:00-10:00)"}), {"R"})
+        self.assertEqual(uk.closed_directions({"motor_vehicle:conditional": "permit @ (Mo-Fr 08:00-09:00)"}),
+                         {"F", "R"})
+        self.assertEqual(uk.closed_directions({"access:conditional": 'yes @ HGV "no signs"'}), set())
+        self.assertEqual(uk.closed_directions({"oneway:conditional": "no @ (19:00-07:00)"}), set())
+
     def test_car_conditional_keys(self):
         self.assertTrue(uk.car_conditional({"access:conditional":"no @ (Mo-Fr)"}))
         self.assertTrue(uk.car_conditional({"motor_vehicle:forward:conditional":"no @ (Sa)"}))

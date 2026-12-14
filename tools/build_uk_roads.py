@@ -75,6 +75,9 @@ def lane_still_open(value):
     return len(lanes) > 1 and any(lane.strip() in ("", "yes", "permissive") for lane in lanes)
 
 
+OPEN = ("yes", "permissive", "designated")
+
+
 def concerns_cars(key, text):
     """False when every clause of a conditional tag leaves an ordinary car free to use the road."""
     for clause in re.split(r";(?![^()]*\))", text):
@@ -87,13 +90,31 @@ def concerns_cars(key, text):
             continue
         if ":lanes" in key and lane_still_open(value):
             continue
+        # "yes @ ..." only ever adds permission; on a one-way street it is "no @ ..." that does.
+        if value.strip() in (("no",) if key.startswith("oneway") else OPEN):
+            continue
         return True
     return False
 
 
+def closed_directions(tags):
+    """The directions ("F" along the way, "R" against it) that are shut to cars at some time."""
+    closed = set()
+    for key, value in tags.items():
+        parts = key.split(":")
+        if parts[-1] != "conditional" or parts[0] not in CAR_CONDITIONAL_KEYS or not concerns_cars(key, value):
+            continue
+        if parts[0] != "oneway" and "forward" in parts:
+            closed.add("F")
+        elif parts[0] != "oneway" and "backward" in parts:
+            closed.add("R")
+        else:
+            closed |= {"F", "R"}
+    return closed
+
+
 def car_conditional(tags):
-    return any(key.endswith(":conditional") and key.split(":")[0] in CAR_CONDITIONAL_KEYS
-               and concerns_cars(key, value) for key, value in tags.items())
+    return bool(closed_directions(tags))
 
 
 def direction(tags):
@@ -180,7 +201,9 @@ class Builder:
         if tags.get("area") == "yes" or access(tags) is not True or direction(tags) is None:
             self.stats["excluded_access_or_direction"] += 1
             return
-        if car_conditional(tags):
+        closed = closed_directions(tags)
+        allowed = {"B": {"F", "R"}, "F": {"F"}, "R": {"R"}}[direction(tags)] - closed
+        if not allowed and not (ferry and not closed):
             self.stats["excluded_conditional_access_or_direction"] += 1
             return
         speed = 10 if ferry else kph(tags)
@@ -205,7 +228,9 @@ class Builder:
             2 if tags.get("toll:motorcar", tags.get("toll")) == "yes" else 0) | (
             4 if ferry else 0)
         name = road_name(tags.get("name") or tags.get("ref"))
-        d = "B" if ferry else direction(tags)
+        if ferry and not closed:
+            allowed = {"F", "R"}
+        d = "B" if len(allowed) == 2 else next(iter(allowed))
         self.node_buffer.extend(refs)
         for a, b, meters in segs:
             for src, dst, permitted in ((a,b,d in ("F","B")), (b,a,d in ("R","B"))):
