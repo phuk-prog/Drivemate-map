@@ -201,6 +201,17 @@ class UkGraphTests(unittest.TestCase):
             self.assertEqual(stats["edges"],2)
             self.assertEqual(stats["excluded_conditional_access_or_direction"],1)
 
+    def test_bus_lanes_and_big_vehicle_rules_leave_the_road_open(self):
+        self.assertFalse(uk.car_conditional(
+            {"motor_vehicle:lanes:backward:conditional":"no|yes @ (07:00-19:00)"}))
+        self.assertFalse(uk.car_conditional({"access:conditional":"no @ (seats > 8)"}))
+        self.assertFalse(uk.car_conditional({"vehicle:conditional":"destination @ (occupancy > 16)"}))
+        self.assertFalse(uk.car_conditional({"motor_vehicle:conditional":"delivery @ (weight>7.5)"}))
+        self.assertTrue(uk.car_conditional({"access:lanes:conditional":"no|no @ (07:00-19:00)"}))
+        self.assertTrue(uk.car_conditional({"motor_vehicle:conditional":"no @ (occupancy < 2)"}))
+        self.assertTrue(uk.car_conditional(
+            {"motor_vehicle:conditional":"no @ (weight>7.5); no @ (Mo-Fr 08:00-09:00)"}))
+
     def test_car_conditional_keys(self):
         self.assertTrue(uk.car_conditional({"access:conditional":"no @ (Mo-Fr)"}))
         self.assertTrue(uk.car_conditional({"motor_vehicle:forward:conditional":"no @ (Sa)"}))

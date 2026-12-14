@@ -64,9 +64,36 @@ def access(tags):
 CAR_CONDITIONAL_KEYS = ("access", "vehicle", "motor_vehicle", "motorcar", "oneway")
 
 
+# A condition that only names big or heavy vehicles (seats > 8, weight > 7.5) says nothing about a car.
+BIG_VEHICLE = re.compile(r"(seats|occupancy)\s*>=?\s*([7-9]|[1-9]\d+)"
+                         r"|(max)?weight(rating)?\s*>=?\s*(3\.[5-9]|[4-9]|[1-9]\d+)(\.\d+)?\s*t?")
+
+
+def lane_still_open(value):
+    """A rule for one lane of several (a bus lane) leaves the road open."""
+    lanes = value.strip().split("|")
+    return len(lanes) > 1 and any(lane.strip() in ("", "yes", "permissive") for lane in lanes)
+
+
+def concerns_cars(key, text):
+    """False when every clause of a conditional tag leaves an ordinary car free to use the road."""
+    for clause in re.split(r";(?![^()]*\))", text):
+        if not clause.strip():
+            continue
+        value, at, condition = clause.partition("@")
+        if not at:
+            return True
+        if BIG_VEHICLE.fullmatch(condition.strip().strip("()").strip().lower()):
+            continue
+        if ":lanes" in key and lane_still_open(value):
+            continue
+        return True
+    return False
+
+
 def car_conditional(tags):
     return any(key.endswith(":conditional") and key.split(":")[0] in CAR_CONDITIONAL_KEYS
-               for key in tags)
+               and concerns_cars(key, value) for key, value in tags.items())
 
 
 def direction(tags):
