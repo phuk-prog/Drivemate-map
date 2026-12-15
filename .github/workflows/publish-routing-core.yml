@@ -11,20 +11,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      APP_COMMIT: 4c9cf4c765b9523ddd318494252b2ead24ababa7
+      APP_COMMIT: 87907c4e8b282babfdbc96c2f09a5f59a455aa08
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: phuk-prog/Drivemate-build
-          ref: 4c9cf4c765b9523ddd318494252b2ead24ababa7
+          ref: 87907c4e8b282babfdbc96c2f09a5f59a455aa08
       - name: Tools, map copy and its builder
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool libsqlite3-dev
           pip install -q osmium
           bash lab/uk/roads.sh
           repo=$(python3 -c "import json;print(json.load(open('lab/uk/snapshot.json'))['builder_repository'])")
-          ref=$(python3 -c "import json;print(json.load(open('lab/uk/snapshot.json'))['builder_ref'])")
+          # The map builder with the newer road rules (bus-lane roads); snapshot.json still names the one the test packs use.
+          ref=0afa4adb6c15efb5039c38bc7beababcfaa50c3d
           git init -q map-builder && git -C map-builder fetch -q --depth 1 "https://github.com/$repo" "$ref"
           git -C map-builder checkout -q FETCH_HEAD
       - name: Build the core and road facts
