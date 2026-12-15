@@ -13,12 +13,12 @@ DOC = (ROOT / "docs/uk-map-data.md").read_text(encoding="utf-8")
 
 
 class MapScheduleTest(unittest.TestCase):
-    def test_three_checks_daily_are_unique_and_utc(self):
+    def test_one_check_daily_are_unique_and_utc(self):
         scheduled = WORKFLOW.split("  schedule:", 1)[1].split("  workflow_dispatch:", 1)[0]
         crons = re.findall(r"(?m)^\s+- cron: '([^']+)'$", scheduled)
-        self.assertEqual(crons, ["43 03 * * *", "43 11 * * *", "43 19 * * *"])
+        self.assertEqual(crons, ["43 03 * * *"])
         self.assertEqual(len(crons), len(set(crons)))
-        self.assertIn("03:43, 11:43 and 19:43 UTC", DOC)
+        self.assertIn("once daily at 03:43 UTC", DOC)
         self.assertIn("executions can be delayed", DOC)
 
     def test_map_source_and_tiles_only_advance_on_valid_change(self):

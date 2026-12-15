@@ -30,8 +30,8 @@ redistribution obligations for a derived database.
 
 The [UK-wide map-data pipeline](docs/uk-map-data.md) downloads the full
 Geofabrik/OpenStreetMap UK PBF covering England, Scotland, Wales and Northern
-Ireland. GitHub Actions automatically checks Geofabrik **three times each day**
-(03:43, 11:43 and 19:43 UTC), storing validated changed snapshots as **GitHub Release
+Ireland. GitHub Actions automatically checks Geofabrik **once each day**
+(03:43 UTC), storing validated changed snapshots as **GitHub Release
 assets** (split into files smaller than 2 GiB).
 Git history remains small. A manifest records the part checksums, whole-map
 SHA-256, source timestamp, licence and provenance. Only complete, verified

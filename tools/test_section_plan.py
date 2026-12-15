@@ -35,5 +35,16 @@ class SectionPlanTest(unittest.TestCase):
         self.assertEqual(len(p["stale"]), 16)
         self.assertEqual(p["build"], [0, 1, 2, 3])
 
+    def test_unchanged_section_verified_for_new_source_is_current(self):
+        verified = dict(region_in(3, SRC_OLD), verifiedForSourceSha256=SRC_NEW)
+        cat = {"regions": [region_in(i, SRC_NEW) for i in range(16) if i != 3] + [verified]}
+        p = sp.plan(cat, SRC_NEW, 16, 4)
+        self.assertTrue(p["complete"])
+
+    def test_verification_for_an_older_source_is_stale(self):
+        old = dict(region_in(3, SRC_OLD), verifiedForSourceSha256="c" * 64)
+        p = sp.plan({"regions": [old]}, SRC_NEW, 16, 16)
+        self.assertEqual(p["stale"], [3])
+
 if __name__ == "__main__":
     unittest.main()

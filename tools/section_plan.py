@@ -6,7 +6,8 @@ sections to build now, capped at a per-run budget, so the UK can be built over s
 changed sections are rebuilt once a day.
 
 A section is one of the shards in uk_region_packs.py (SHARDS). It needs building when it has no packs in the
-catalog, has packs from an older source, or failed on the last run.
+catalog, has packs not yet verified against the newest source (a pack whose area data is unchanged is verified without a
+rebuild, see uk_region_packs.py), or failed on the last run.
 """
 import argparse, json, sys
 from pathlib import Path
@@ -31,7 +32,7 @@ def plan(catalog, source_sha, shards, budget, all_sections=range(0)):
             if s is None:
                 continue
             covered[s]["packs"] += 1
-            if r.get("parentSourceSha256") != source_sha:
+            if (r.get("verifiedForSourceSha256") or r.get("parentSourceSha256")) != source_sha:
                 covered[s]["stale"] += 1
     missing = [i for i in range(shards) if covered[i]["packs"] == 0]
     stale = [i for i in range(shards) if covered[i]["packs"] and covered[i]["stale"]]
