@@ -20,6 +20,8 @@ on:
     paths:
       - 'tools/uk_region_packs.py'
       - 'tools/test_uk_region_packs.py'
+      - 'tools/compile_dmtiles.py'
+      - 'tools/test_slim_tiles.py'
       - 'tools/map_catalog.py'
       - 'tools/test_map_catalog.py'
       - 'tools/map_refresh_guard.py'
@@ -47,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m pip install --quiet cryptography
-      - run: cd tools && python3 -m unittest test_uk_region_packs test_map_catalog test_dmtiles test_map_refresh_guard test_publish_map_catalog -v
+      - run: cd tools && python3 -m unittest test_uk_region_packs test_map_catalog test_dmtiles test_map_refresh_guard test_publish_map_catalog test_slim_tiles -v
 
   # One small pilot cell end to end on pull requests (Stockport's cell quarter), so the real osmium
   # path is tested without the full UK run.
@@ -124,9 +126,9 @@ jobs:
             same=$(python3 -c "import json,sys;c=json.load(open('cur/catalog.json'));print(str(c['source']['sha256']=='$source_sha256' and c['tiles']['tag']=='$tiles_tag').lower())")
             [ "$same" = "true" ] && echo "map-current already matches $tiles_tag; building only sections that are missing or stale."
           fi
-          # Plan this run's sections: missing first, then stale; at most 4 per run. Rebuild when any remain.
+          # Plan this run's sections: missing first, then stale; all 16 when the source is new: the catalog only keeps packs of one source.
           prev=""; [ -f cur/catalog.json ] && prev=cur/catalog.json
-          python3 tools/section_plan.py ${prev:+--catalog $prev} --source-sha256 "$source_sha256" --shards 16 --budget 4 > plan.json
+          python3 tools/section_plan.py ${prev:+--catalog $prev} --source-sha256 "$source_sha256" --shards 16 --budget 16 > plan.json
           sections=$(python3 -c "import json;print(json.dumps(json.load(open('plan.json'))['build']))")
           complete=$(python3 -c "import json;print(str(json.load(open('plan.json'))['complete']).lower())")
           [ "$complete" = "true" ] && build=false && echo "All sections current; nothing to build."
@@ -150,9 +152,16 @@ jobs:
       TAG: dmregion-uk-${{ needs.resolve.outputs.stamp }}-s${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
-      - name: Free runner disk
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Install map tools
+        run: |
+          for try in 1 2 3; do sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool && break; sleep 30; done
+          osmium --version
+      - name: Free runner disk and add swap
+        # Cutting one section's cells from the UK needs about 25 GB; the runner has 16 GB.
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 16G /mnt/uk-swap && sudo chmod 600 /mnt/uk-swap && sudo mkswap /mnt/uk-swap && sudo swapon /mnt/uk-swap
+          free -g && df -h /
       - name: Restore the exact UK source of the newest display tiles
         run: |
           python3 tools/uk_restore_for_tiles.py --dest cache \
