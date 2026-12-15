@@ -27,6 +27,12 @@ def _crypto():
     return hashes, serialization, ec
 
 
+def effective_source(region):
+    """The source a pack is current for. A pack whose area data did not change keeps the source it was built from
+    (parentSourceSha256) and is re-stamped verifiedForSourceSha256 with the newest one, so it is not rebuilt."""
+    return region.get("verifiedForSourceSha256") or region.get("parentSourceSha256")
+
+
 def check(catalog):
     """Raise ValueError unless the catalog is well formed (the same rules the phone applies)."""
     if catalog.get("format") != FORMAT:
@@ -47,8 +53,12 @@ def check(catalog):
         if not re.fullmatch(r"[a-z0-9-]{1,64}", str(r.get("id", ""))) or r["id"] in seen:
             raise ValueError("Invalid or repeated region id")
         seen.add(r["id"])
-        if r.get("parentSourceSha256") != src["sha256"]:
+        if effective_source(r) != src["sha256"]:
             raise ValueError("Region %s is from another source" % r["id"])
+        if r.get("verifiedForSourceSha256") is not None and (
+                not SHA.fullmatch(str(r.get("parentSourceSha256", ""))) or not SHA.fullmatch(str(r.get("cellContentSha256", "")))
+                or not r.get("cellId")):
+            raise ValueError("Region %s kept from an older source needs its own source and area fingerprint" % r["id"])
         if not SHA.fullmatch(str(r.get("sha256", ""))) or not SHA.fullmatch(str(r.get("manifestSha256", ""))):
             raise ValueError("Invalid region hash")
         if not re.fullmatch(r"dmregion-[A-Za-z0-9._-]+", str(r.get("tag", ""))) or r.get("asset") != r["id"] + ".zip":
@@ -73,7 +83,7 @@ def build(a):
         # A partial run keeps the packs it did not rebuild, as long as they are from this same OSM source.
         prev = json.loads(Path(a.previous).read_text())
         for r in prev.get("regions", []):
-            if r.get("parentSourceSha256") == a.source_sha256 and r["id"] not in by_id:
+            if effective_source(r) == a.source_sha256 and r["id"] not in by_id:
                 by_id[r["id"]] = r
     catalog = {
         "format": FORMAT,

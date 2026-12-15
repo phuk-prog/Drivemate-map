@@ -13,7 +13,7 @@ BBOX="-2.245,53.365,-2.135,53.425"
 REGIONS={"five-ways-birmingham":"-1.945,52.455,-1.890,52.490","stockport":BBOX,"south-manchester":"-2.335,53.380,-2.235,53.445","south-manchester-stockport-corridor":"-2.295,53.380,-2.150,53.430"}
 def open_asset(name):
     return urllib.request.urlopen(urllib.request.Request(URL+name,headers={"User-Agent":"DriveMate-unified-map-QA/1.0","Accept-Encoding":"identity"}),timeout=120)
-FILTER=["w/highway","w/building","w/waterway","w/natural=water","w/landuse","w/leisure","w/route=ferry","n/amenity","n/tourism","n/highway=motorway_junction,traffic_signals,crossing,speed_camera","n/traffic_calming","n/addr:postcode","r/type=restriction,enforcement"]
+FILTER=["w/highway","w/building","w/waterway","w/natural=water","w/landuse","w/leisure","w/route=ferry","n/amenity","n/tourism","n/highway=motorway_junction,traffic_signals,crossing,speed_camera","n/traffic_calming","n/addr:postcode","n/addr:housenumber","w/addr:housenumber","w/addr:postcode","r/type=restriction,enforcement"]
 MAX_XML=160_000_000
 def filter_clip(clip,filtered):
     """The map layers a pack needs, from an extract cut with complete_ways."""

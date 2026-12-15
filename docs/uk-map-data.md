@@ -11,7 +11,7 @@ It excludes the Isle of Man and Channel Islands. Copyright:
 © OpenStreetMap contributors, ODbL 1.0 — https://www.openstreetmap.org/copyright.
 
 **Workflow:** `.github/workflows/uk-map-github.yml` checks the published
-Geofabrik UK map checksum automatically **three times daily at 03:43, 11:43 and 19:43 UTC**
+Geofabrik UK map checksum automatically **once daily at 03:43 UTC**
 (GitHub schedules use UTC; executions can be delayed). It also runs when map
 pipeline code changes on main, or via manual dispatch. Every check runs the
 source unit tests in GitHub Actions. On an actual source change it downloads,
@@ -161,3 +161,19 @@ A separate workflow waits for the original run to complete and requests one reru
 Before editing `map-current`, the publish job downloads and verifies the existing pair and saves it as a separate Actions artifact named `previous-map-catalog-<run-id>-<attempt>` (30-day retention). The job checks that the live pair still matches that backup before either asset is replaced. It downloads both live assets again after replacement and checks the exact bytes, signature and basic Android catalog limits. GitHub updates the two release assets separately, so clients can briefly see an invalid or incomplete pair; the Android client rejects it and keeps its verified fallback.
 
 If replacement fails and no complete, valid pair can be read, the job tries restoring the verified previous pair once and checks it again. It will not overwrite a different valid pair. Even when rollback succeeds, the publish job records a failure. If a runner is cancelled mid-upload, or a rollback itself fails, choose the backup artifact from the failed run, download and extract it, and verify the pair with `python3 tools/publish_map_catalog.py --public tools/map-catalog-public.pem validate <backup-directory>`. Confirm no publisher is running and that `map-current` is still invalid before uploading those exact files to restore it; then redownload and verify both live assets. Do not use an invalid or unverifiable backup. No credentials are included in the backup.
+
+## Unchanged areas are not rebuilt (region packs)
+
+`daily-map-refresh.yml` cuts every 0.5 x 0.3 degree base cell from the newest UK source and fingerprints its filtered
+road and map-layer data together with the pack-builder code (`uk_region_packs.py cell_hash`; version, time and user
+metadata are ignored, so only real data changes count). When the fingerprint equals the one in the published catalog,
+the cell's packs are kept: they are not rebuilt or re-uploaded, they keep their own `parentSourceSha256` (what they were
+really built from) and the signed catalog adds `verifiedForSourceSha256` (the newest source) with `cellId` and
+`cellContentSha256`. A changed cell, a cell with any failed pack, or a change to the builder code is rebuilt.
+
+Why neighbours still join safely: cells are cut with `complete_ways`, so a road crossing a border is in both cells. If
+anything about it changes, both cells change and both are rebuilt. The app joins packs only when their `verified`
+sources match (`NativeRegionPacks.adjacent`/`openJoined`), and still checks each pack's own manifest against its built source.
+Older installed packs keep working offline, but they are only joined to packs verified for the same source as they were.
+Rollout: the first run after this change has no fingerprints yet, so it rebuilds every cell once; later runs rebuild only changed cells.
+Phones need an app version with this rule before the first catalog containing `verifiedForSourceSha256`; older apps reject it.

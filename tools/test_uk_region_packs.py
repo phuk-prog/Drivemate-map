@@ -82,9 +82,121 @@ class BuildKeepsLeafClipTests(unittest.TestCase):
             with mock.patch.object(uk, "multi_extract", fake_extract), \
                  mock.patch.object(uk, "osmium_decide", lambda clip, depth: "build"), \
                  mock.patch.object(uk, "build_leaf", fake_leaf), \
+                 mock.patch.object(uk, "cell_hash", lambda clip: "h" * 64), \
                  mock.patch.object(uk, "shard_cells", lambda shard, shards: [("uk-11-01", (-2.75, 50.15, -2.25, 50.45))]):
                 uk.build(args)
         self.assertEqual({"uk-11-01": True}, seen)
+
+
+SRC_OLD, SRC_NEW, HASH = "a" * 64, "b" * 64, "c" * 64
+CELL = "uk-11-01"
+
+
+def old_pack(pid, content=HASH):
+    return {"id": pid, "cellId": CELL, "cellContentSha256": content, "parentSourceSha256": SRC_OLD}
+
+
+def run_build(previous_entries, content, built):
+    """One shard run over a single cell; `built` collects the packs the (stubbed) builder was asked for."""
+    import json
+    def fake_extract(src, cells, folder):
+        folder.mkdir(parents=True, exist_ok=True)
+        out = {}
+        for cid, _ in cells:
+            f = folder / (cid + ".osm.pbf"); f.write_bytes(b"x"); out[cid] = f
+        return out
+    def fake_leaf(leaf, lbox, lclip, work, args):
+        built.append(leaf)
+        return "ok", {"id": leaf, "parentSourceSha256": args.source_sha256}
+    with tempfile.TemporaryDirectory() as d:
+        prev = Path(d, "catalog.json"); prev.write_text(json.dumps({"regions": previous_entries}))
+        args = mock.Mock(out=d, shard=0, shards=1000, pbf="x", hints=None, previous=str(prev), source_sha256=SRC_NEW)
+        with mock.patch.object(uk, "multi_extract", fake_extract), \
+             mock.patch.object(uk, "osmium_decide", lambda clip, depth: "build"), \
+             mock.patch.object(uk, "build_leaf", fake_leaf), \
+             mock.patch.object(uk, "cell_hash", lambda clip: content), \
+             mock.patch.object(uk, "shard_cells", lambda shard, shards: [(CELL, (-2.75, 50.15, -2.25, 50.45))]):
+            uk.build(args)
+        return json.loads(Path(d, "shard-00.json").read_text())["entries"]
+
+
+class UnchangedAreaTests(unittest.TestCase):
+    def test_unchanged_cell_keeps_its_packs_and_builds_nothing(self):
+        built = []
+        entries = run_build([old_pack(CELL + "-0"), old_pack(CELL + "-1")], HASH, built)
+        self.assertEqual(built, [])
+        self.assertEqual([e["id"] for e in entries], [CELL + "-0", CELL + "-1"])
+        for e in entries:
+            self.assertEqual(e["parentSourceSha256"], SRC_OLD)            # still what it was really built from
+            self.assertEqual(e["verifiedForSourceSha256"], SRC_NEW)
+
+    def test_changed_cell_is_rebuilt_and_fingerprinted(self):
+        built = []
+        entries = run_build([old_pack(CELL)], "d" * 64, built)
+        self.assertEqual(built, [CELL])
+        self.assertEqual(entries[0]["parentSourceSha256"], SRC_NEW)
+        self.assertNotIn("verifiedForSourceSha256", entries[0])
+        self.assertEqual((entries[0]["cellId"], entries[0]["cellContentSha256"]), (CELL, "d" * 64))
+
+    def test_new_cell_and_unfingerprinted_old_packs_are_built(self):
+        for prev in ([], [{"id": CELL, "parentSourceSha256": SRC_OLD}]):
+            built = []
+            run_build(prev, HASH, built)
+            self.assertEqual(built, [CELL])
+
+    def test_one_mismatching_pack_rebuilds_the_whole_cell(self):
+        built = []
+        run_build([old_pack(CELL + "-0"), old_pack(CELL + "-1", "e" * 64)], HASH, built)
+        self.assertEqual(built, [CELL])
+
+    def test_unreadable_previous_catalog_means_build_everything(self):
+        self.assertEqual(uk.previous_by_cell("/nonexistent/catalog.json"), {})
+
+    def test_failed_cell_is_not_fingerprinted(self):
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            args = mock.Mock(out=d, shard=0, shards=1000, pbf="x", hints=None, previous=None, source_sha256=SRC_NEW)
+            def fake_extract2(src, cells, folder):
+                folder.mkdir(parents=True, exist_ok=True)
+                out = {}
+                for cid, _ in cells:
+                    f = folder / (cid + ".osm.pbf"); f.write_bytes(b"x"); out[cid] = f
+                return out
+            with mock.patch.object(uk, "multi_extract", fake_extract2), \
+                 mock.patch.object(uk, "osmium_decide", lambda clip, depth: "build"), \
+                 mock.patch.object(uk, "build_leaf", lambda *a: ("failed", "boom")), \
+                 mock.patch.object(uk, "cell_hash", lambda clip: HASH), \
+                 mock.patch.object(uk, "shard_cells", lambda shard, shards: [(CELL, (-2.75, 50.15, -2.25, 50.45))]):
+                uk.build(args)
+            report = json.loads(Path(d, "shard-00.json").read_text())
+        self.assertEqual(report["entries"], [])
+        self.assertEqual(len(report["failures"]), 1)
+
+    @unittest.skipUnless(__import__("shutil").which("osmium"), "osmium not installed")
+    def test_cell_hash_follows_real_data_not_metadata(self):
+        def osm(version, lon2, tag="residential"):
+            return ('<?xml version="1.0"?><osm version="0.6">'
+                    '<node id="1" version="%d" timestamp="2026-01-0%dT00:00:00Z" lat="53.4" lon="-2.1"/>'
+                    '<node id="2" version="1" lat="53.41" lon="%s"/>'
+                    '<way id="9" version="1"><nd ref="1"/><nd ref="2"/><tag k="highway" v="%s"/></way></osm>'
+                    % (version, version, lon2, tag))
+        def hash_of(text):
+            with tempfile.TemporaryDirectory() as d:
+                xml = Path(d, "c.osm"); xml.write_text(text)
+                pbf = Path(d, "c.osm.pbf")
+                subprocess.run(["osmium", "cat", str(xml), "-o", str(pbf)], check=True)
+                return uk.cell_hash(pbf)
+        import subprocess
+        base = hash_of(osm(1, "-2.1"))
+        self.assertEqual(base, hash_of(osm(1, "-2.1")))
+        self.assertEqual(base, hash_of(osm(2, "-2.1")))        # metadata only
+        self.assertNotEqual(base, hash_of(osm(1, "-2.2")))     # a node moved
+        self.assertNotEqual(base, hash_of(osm(1, "-2.1", "service")))  # a road tag changed
+
+    def test_builder_code_change_changes_the_fingerprint(self):
+        a = uk.builder_fingerprint()
+        with mock.patch.object(uk, "BUILDER_FILES", uk.BUILDER_FILES + ("test_uk_region_packs.py",)):
+            self.assertNotEqual(a, uk.builder_fingerprint())
 
 
 if __name__ == "__main__":
