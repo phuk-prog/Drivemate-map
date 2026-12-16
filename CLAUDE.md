@@ -1,19 +1,17 @@
-# Drivemate-map (OSM-derived map data + Python build tooling)
+# Drivemate-map orientation
 
-Orientation so sessions don't need to rediscover the repo. Keep this file short.
+Map datasets and production Python/shell tooling. The owner's cleanup removed
+all old audit/test suites and all existing workflow files. No replacements
+exist yet. Do not run tests, builds, deployment or workflow dispatch until
+the owner explicitly says start.
 
-## Where things are
-- `tools/` — Python/shell pipeline; each `X.py` has a `test_X.py` beside it. `tests/` holds pilot-pack and tile-catalog tests.
-- `.github/workflows/` — map-data workflows (UK source sync, tiles, routing, Valhalla, intelligence). Expensive; see below.
-- `docs/` — start with `docs/REPOSITORY-WORKFLOW.md` and `docs/uk-map-data.md`; open others only when named.
-- `requests/` — pilot-area JSON; `MANIFEST.json` — hashes the app pins against.
+The fresh plan is in phuk-prog/Drivemate-build at
+docs/audits/remote-v1/PLAN.md. See README.md and
+docs/audits/remote-v1/CLEANUP.md for repository boundaries and cleanup scope.
 
-## Never read (large / binary / generated)
-`overview/*.pmtiles`, `pilot/*.pmtiles`, `derived/*.dmap2`, `osm/*.osm`, `__pycache__/`. Inspect with `ls -l`, `head -c`, or the `*.provenance.json` / `*.report.json` files instead.
+Keep source-data integrity checks, licences and attribution intact.
+Routing/intelligence candidates are not automatically road-validated.
 
-## Rules of thumb (token saving)
-- Grep first, then Read with offset/limit; don't open whole tool scripts.
-- Run one test: `python3 -m unittest tools.test_<name>` (or `python3 tests/test_pilot_pack.py`), not everything.
-- Don't trigger or dispatch workflows to "check" something; the UK builds are multi-GB. Prefer local network-free tests.
-- `python3 tools/build_pilot_pack.py --check` verifies the committed pilot pack.
-- Routing/guidance data is candidate-only, not road-approved.
+Avoid reading large binary/generated assets: overview/*.pmtiles,
+pilot/*.pmtiles, derived/*.dmap2, osm/*.osm and __pycache__/.
+Use metadata/provenance and bounded inspection when later work requires it.
