@@ -1,5 +1,11 @@
 # UK-wide map data — GitHub-only temporary storage
 
+> Historical pipeline reference: the owner-authorised cleanup removed ALL
+> existing workflow files. The schedules, workflow triggers and dispatch
+> instructions below are not active. No replacement automation or new audit
+> stage has started. See the fresh plan in Drivemate-build and the cleanup
+> record at docs/audits/remote-v1/CLEANUP.md.
+
 Scope: **Map source data only**, not routing, navigation, traffic or UI.
 
 ## Current arrangement (GitHub)

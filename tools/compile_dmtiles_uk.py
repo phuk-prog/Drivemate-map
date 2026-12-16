@@ -5,7 +5,7 @@ Routing and named places only; no claim of full cartographic features.
 import argparse, gzip, hashlib, json, sqlite3, time
 from pathlib import Path
 from compile_dmtiles import key,packed,digest
-from verify_uk_graph import check_manifest,sha_file
+from routing_pack_integrity import check_manifest,sha_file
 CELL=50000
 def compile_graph(dbpath, manifest, out, pilot=False):
     check_manifest(manifest)
