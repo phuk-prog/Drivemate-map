@@ -59,5 +59,5 @@ No historical pass is carried forward.
 
 ## Next action
 
-Wait for the owner to say start. Then begin Stage 1 in
+Stage 1 may begin now, as the owner has allowed runs. Begin Stage 1 in
 [the new plan](https://github.com/phuk-prog/Drivemate-build/blob/main/docs/audits/remote-v1/PLAN.md). Preparation readiness is not product acceptance.

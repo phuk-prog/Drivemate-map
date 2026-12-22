@@ -15,8 +15,8 @@ has been added. Automated source refresh, map builds, publishing and old
 test jobs are no longer configured by the current workflow tree.
 
 The new [remote audit plan](https://github.com/phuk-prog/Drivemate-build/blob/main/docs/audits/remote-v1/PLAN.md)
-is preparation only. Stage 1 is NOT STARTED. Wait for the owner's explicit
-start instruction before running tests, builds or workflows.
+is preparation only. Tests, builds and workflows are allowed now; Stage 1 of
+the plan may begin.
 
 See [cleanup record](docs/audits/remote-v1/CLEANUP.md).
 Old Git commits, releases and Actions history remain available; they provide
