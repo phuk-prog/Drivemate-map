@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# routing.sh UK.osm.pbf DAY OUT: the week's routing files, their deltas and routing.json, in OUT/publish.
+# Needs: $APP (drivemate-app), $BUILDER (drivemate-improvements), $TOOLS (the engine's tools, built).
+set -euo pipefail
+uk=$1 day=$2 out=${3:?}
+here=$(cd "$(dirname "$0")/../.." && pwd)
+release=routing-${day//-/}
+mkdir -p "$out/old" "$out/new" "$out/publish"
+delta=$TOOLS/dm_data_delta
+
+echo "::group::The files phones have now"
+python3 "$here/tools/updates/publish.py" fetch-routing "$out/old"
+ls -l "$out/old"
+echo "::endgroup::"
+
+echo "::group::Roads"
+osmium tags-filter "$uk" w/highway w/route=ferry r/type=restriction n/barrier -o "$out/roads.osm.pbf" --overwrite --no-progress
+osmium tags-filter "$uk" r/type=enforcement n/place -o "$out/extras.osm.pbf" --overwrite --no-progress
+python3 "$APP/tools/roadside/extract.py" "$uk" "$out/cameras-found.tsv"
+python3 "$APP/tools/roadside/lanes.py" "$uk" "$out/new/uk-lanes.tsv"
+g++ -std=c++17 -O3 "$BUILDER/tools/routing_core/build_core.cpp" -lsqlite3 -o "$out/build_core"
+python3 "$BUILDER/tools/routing_core/export.py" "$out/roads.osm.pbf" "$here" "$out/core.sqlite" "$out/extras.osm.pbf"
+follow=()
+[ -f "$out/old/uk.dmcore.order" ] && follow=(--follow "$out/old/uk.dmcore" "$out/old/uk.dmcore.order")
+"$out/build_core" "$out/core.sqlite" "$out/new/uk.dmcore" --order "$out/new/uk.dmcore.order" "${follow[@]}"
+[ "$(head -c 8 "$out/new/uk.dmcore")" = DMCORE04 ] || { echo "::error::The core is not format 4"; exit 1; }
+mv "$out/core.sqlite.ways" "$out/new/uk.dmcore.ways"
+"$TOOLS/dm_roadside_build" "$out/new/uk.dmcore" "$out/new/uk.dmcore.ways" "$out/cameras-found.tsv" "$out/new/uk-cameras.tsv"
+ls -l "$out/new"
+echo "::endgroup::"
+
+echo "::group::Checks"
+side=$out/new/uk-cameras.tsv,$out/new/uk-lanes.tsv,$APP/app/src/main/assets/roadside/uk-lanes-checked.tsv
+new=("$out/new/uk.dmcore" "$out/new/uk.dmcore.ways")
+# Fewer than nine in ten of the app's own cameras or lanes means something was not read, not that they were taken away.
+for f in uk-cameras.tsv uk-lanes.tsv; do
+  was=$(grep -vc '^#' "$APP/app/src/main/assets/roadside/$f") now=$(grep -vc '^#' "$out/new/$f")
+  echo "$f: $was lines in the app, $now now"
+  [ $((now * 10)) -ge $((was * 9)) ] || { echo "::error::$f lost too many lines"; exit 1; }
+done
+# The hierarchy against a plain search of every road, then every test drive: arrival, prompts, cameras, wrong turns.
+head -100 "$APP/tools/routing/reference/journeys.tsv" > "$out/check.tsv"
+"$TOOLS/dm_route_eval" "$out/new/uk.dmcore" check "$out/check.tsv"
+"$TOOLS/dm_guide_eval" "${new[@]}" "$APP/tools/guidance/reference/journeys.tsv" "$out/steps.tsv" "$side"
+"$TOOLS/dm_drive_eval" "${new[@]}" synthetic "$APP/tools/guidance/reference/journeys.tsv" --roadside "$side"
+"$TOOLS/dm_drive_eval" "${new[@]}" traces "$APP/engine/tests/data/traces" "$APP/tools/guidance/reference/scorecard-routes.tsv" --roadside "$side"
+"$TOOLS/dm_eta_eval" "${new[@]}" "$APP/tools/guidance/reference/journeys.tsv"
+echo "::endgroup::"
+
+echo "::group::Small updates"
+for f in uk.dmcore uk.dmcore.ways; do
+  [ -f "$out/old/uk.dmcore.order" ] || continue
+  "$delta" make "$out/old/$f" "$out/new/$f" "$out/publish/$f.delta"
+  "$delta" apply "$out/old/$f" "$out/publish/$f.delta" "$out/again"
+  cmp "$out/again" "$out/new/$f"
+  ls -l "$out/publish/$f.delta"
+done
+echo "::endgroup::"
+python3 "$here/tools/updates/publish.py" make-routing "$release" "$day" "$out/old" "$out/new" "$out/publish"

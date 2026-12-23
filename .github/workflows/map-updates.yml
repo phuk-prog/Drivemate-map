@@ -1,0 +1,125 @@
+name: Map updates
+
+# Every night, but only when the published maps are six days old (tools/updates/README.md).
+on:
+  schedule:
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+    inputs:
+      part:
+        description: 'Build now, whatever the age'
+        type: choice
+        options: [both, routing, packs]
+        default: both
+      publish:
+        description: 'Publish to phones (off: build and check only)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: map-updates
+  cancel-in-progress: false
+
+jobs:
+  due:
+    runs-on: ubuntu-24.04
+    outputs:
+      routing: ${{ steps.age.outputs.routing }}
+      packs: ${{ steps.age.outputs.packs }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: age
+        env:
+          PART: ${{ inputs.part }}
+        run: |
+          for part in routing packs; do
+            case "$PART" in
+              '') echo "$part=$(python3 tools/updates/publish.py due $part)" ;;
+              both|"$part") echo "$part=yes" ;;
+              *) echo "$part=no" ;;
+            esac
+          done | tee -a "$GITHUB_OUTPUT"
+
+  routing:
+    needs: due
+    if: needs.due.outputs.routing == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: write   # the release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phuk-prog/drivemate-app
+          path: app
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phuk-prog/drivemate-improvements
+          path: builder
+          persist-credentials: false
+      - name: Room, memory and tools
+        run: bash tools/updates/machine.sh app
+      - name: The newest UK map
+        id: uk
+        run: |
+          set -o pipefail
+          mkdir -p work
+          echo "day=$(bash tools/updates/fetch_uk.sh work/uk.osm.pbf | tail -1)" | tee -a "$GITHUB_OUTPUT"
+      - name: Build, check and make the small updates
+        env:
+          APP: ${{ github.workspace }}/app
+          BUILDER: ${{ github.workspace }}/builder
+          TOOLS: ${{ github.workspace }}/tools-built
+        run: bash tools/updates/routing.sh work/uk.osm.pbf "${{ steps.uk.outputs.day }}" work
+      - name: Publish
+        if: github.event_name == 'schedule' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAY: ${{ steps.uk.outputs.day }}
+        run: python3 tools/updates/publish.py upload routing "routing-${DAY//-/}" work/publish
+
+  packs:
+    needs: due
+    if: needs.due.outputs.packs == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: write   # the release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: phuk-prog/drivemate-app
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Room, memory and tools
+        run: bash tools/updates/machine.sh app
+      - name: The newest UK map
+        id: uk
+        run: |
+          set -o pipefail
+          mkdir -p work
+          echo "day=$(bash tools/updates/fetch_uk.sh work/uk.osm.pbf | tail -1)" | tee -a "$GITHUB_OUTPUT"
+      - name: Build the regions and their small updates
+        env:
+          TOOLS: ${{ github.workspace }}/tools-built
+        run: bash tools/updates/packs.sh work/uk.osm.pbf "${{ steps.uk.outputs.day }}" work
+      - name: Publish
+        if: github.event_name == 'schedule' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAY: ${{ steps.uk.outputs.day }}
+        run: python3 tools/updates/publish.py upload packs "map-packs-${DAY//-/}" work/publish
