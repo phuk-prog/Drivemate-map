@@ -15,6 +15,10 @@ on:
         description: 'Publish to phones (off: build and check only)'
         type: boolean
         default: true
+      accept:
+        description: 'Publish even if a lot changed at once (only after looking at why it was held back)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,6 +54,7 @@ jobs:
     timeout-minutes: 240
     permissions:
       contents: write   # the release
+      issues: write     # the list of likely map mistakes
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -77,13 +82,21 @@ jobs:
           APP: ${{ github.workspace }}/app
           BUILDER: ${{ github.workspace }}/builder
           TOOLS: ${{ github.workspace }}/tools-built
+          ACCEPT: ${{ inputs.accept }}
         run: bash tools/updates/routing.sh work/uk.osm.pbf "${{ steps.uk.outputs.day }}" work
       - name: Publish
         if: github.event_name == 'schedule' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           DAY: ${{ steps.uk.outputs.day }}
-        run: python3 tools/updates/publish.py upload routing "routing-${DAY//-/}" work/publish
+        run: |
+          python3 tools/updates/publish.py upload routing "routing-${DAY//-/}" work/publish
+          python3 tools/updates/publish.py keep-source work/uk.osm.pbf "$DAY"
+      - name: The list of likely map mistakes
+        if: github.event_name == 'schedule' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/updates/alarm.py keep "Likely mistakes in the map" work/map-errors.md
 
   packs:
     needs: due
@@ -123,3 +136,50 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DAY: ${{ steps.uk.outputs.day }}
         run: python3 tools/updates/publish.py upload packs "map-packs-${DAY//-/}" work/publish
+
+  # Tells the owner when something failed, and again when it works. Runs even when the others fail.
+  report:
+    needs: [due, routing, packs]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+      actions: write    # read the logs, and keep the schedule switched on
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: GitHub switches a schedule off after 60 quiet days; switching it on again starts the count afresh
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/map-updates.yml/enable"
+      - name: Raise or clear the alarm
+        env:
+          DUE: ${{ needs.due.result }}
+          ROUTING: ${{ needs.routing.result }}
+          PACKS: ${{ needs.packs.result }}
+        run: |
+          set -o pipefail
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          for part in due routing packs; do
+            case $part in
+              due) result=$DUE title="Map updates: the nightly check fails" ;;
+              routing) result=$ROUTING title="Map updates: roads and routes were not updated" ;;
+              packs) result=$PACKS title="Map updates: map pictures were not updated" ;;
+            esac
+            if [ "$result" = failure ] || [ "$result" = cancelled ]; then
+              job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq ".jobs[] | select(.name == \"$part\") | .id")
+              {
+                echo "Phones keep the map they have, which still works. It tries again every night."
+                echo
+                echo "[The run]($run). What it said:"
+                echo '```'
+                gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | sed 's/^[^ ]* //' | grep -v '^\s*$' | grep -B 12 -m 3 '##\[error\]' | tail -40 | cut -c1-300 || echo "(no log)"
+                echo '```'
+                echo 'If it says "Held back", look at why. If the change is real, run "Map updates" by hand with "accept" ticked.'
+              } > body.md
+              python3 tools/updates/alarm.py raise "$title" body.md
+            elif [ "$result" = success ]; then
+              echo "Working again: [this run]($run)." > body.md
+              python3 tools/updates/alarm.py clear "$title" body.md
+            fi
+          done

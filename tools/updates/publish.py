@@ -8,6 +8,7 @@ publish.py list-packs REGIONS.json                 id and box of each region
 publish.py fetch-pack ID OUT.pmtiles               the region phones have now; fails when there is none
 publish.py make-packs RELEASE DAY REGIONS.json OUT  map-packs.json
 publish.py upload routing|packs RELEASE DIR        the release first, then the list phones read, then old whole files go
+publish.py keep-source UK.osm.pbf DAY              our own copy of the source, for when its site is down
 """
 import datetime
 import gzip
@@ -118,6 +119,8 @@ def fetch_routing(folder):
                 out.write(gzip.decompress(data))
         if sha256(folder / f["name"]) != f["sha256"]:
             raise SystemExit("damaged: " + f["name"])
+    if "summary" in listing:
+        (folder / "summary.json").write_bytes(read(listing["base"] + listing["summary"]))
 
 
 def make_routing(release, day, old, new, out, listing=None):
@@ -132,6 +135,8 @@ def make_routing(release, day, old, new, out, listing=None):
             steps += (chain(listing["steps"], "name", f["name"], fresh["from"]) + [fresh])[-WEEKS:]
     result = {"format": 1, "date": day, "base": f"{URL}{release}/", "attribution": CREDIT, "files": files,
               "order": pack(out, "uk.dmcore.order", new / "uk.dmcore.order"), "steps": steps}
+    if (out / "summary.json").exists():
+        result["summary"] = "summary.json"
     (out / "routing.json").write_text(json.dumps(result, indent=1, sort_keys=True) + "\n")
     print("whole:", sum(p["bytes"] for f in files for p in f["parts"]), "bytes; from last week:",
           sum(s["bytes"] for s in steps if s["url"].startswith(result["base"])))
@@ -178,6 +183,12 @@ def upload(kind, release, folder):
     tag, name = LISTS[kind]
     files = sorted(str(f) for f in Path(folder).iterdir() if f.is_file())
     what = "routing files" if kind == "routing" else "detailed map regions"
+    # What an upload that died halfway left behind. A finished release of the same day is never replaced.
+    for old in json.loads(gh("release", "list", "--limit", "200", "--json", "tagName,isDraft")):
+        if old["tagName"] == release:
+            if not old["isDraft"]:
+                raise SystemExit(f"{release} is published already")
+            gh("release", "delete", release, "--yes")
     gh("release", "create", release, "--draft", "--title", release, "--notes",
        f"DriveMate {what}. {MADE_BY}\nMap data {CREDIT}.\nNot independently road-validated.")
     for f in files:
@@ -192,6 +203,29 @@ def upload(kind, release, folder):
     gh("release", "upload", tag, str(Path(folder) / name), "--clobber")
     print("phones now see", release)
     tidy("routing-2" if kind == "routing" else "map-packs-2")
+
+
+def keep_source(pbf, day):
+    """The source map in parts under GitHub's 2 GiB limit, always in the same release. source.json goes last."""
+    tag, folder = "uk-source-latest", Path(pbf).parent / "source"
+    folder.mkdir(exist_ok=True)
+    parts = []
+    with open(pbf, "rb") as f:
+        while chunk := f.read(CHUNK * 8):
+            name = f"uk-{day}.part-{len(parts)}"
+            (folder / name).write_bytes(chunk)
+            parts.append({"name": name, "bytes": len(chunk), "sha256": sha256(folder / name)})
+    (folder / "source.json").write_text(json.dumps({"date": day, "attribution": CREDIT, "parts": parts}, indent=1) + "\n")
+    if subprocess.run(["gh", "release", "view", tag, "--repo", REPO], capture_output=True).returncode:
+        gh("release", "create", tag, "--latest=false", "--title", tag, "--notes",
+           f"The UK map the last build used, in case its site is down. {MADE_BY}\nMap data {CREDIT}.")
+    before = [a["name"] for a in json.loads(gh("release", "view", tag, "--json", "assets"))["assets"]]
+    for p in parts:
+        gh("release", "upload", tag, str(folder / p["name"]), "--clobber")
+    gh("release", "upload", tag, str(folder / "source.json"), "--clobber")
+    for name in before:
+        if name != "source.json" and name not in {p["name"] for p in parts}:
+            gh("release", "delete-asset", tag, name, "--yes")
 
 
 def tidy(prefix):
@@ -215,7 +249,7 @@ def main(argv):
             print(r["id"], ",".join(map(str, r["bbox"])))
     else:
         {"fetch-routing": fetch_routing, "make-routing": make_routing, "fetch-pack": fetch_pack, "make-packs": make_packs,
-         "upload": upload}[what](*args)
+         "upload": upload, "keep-source": keep_source}[what](*args)
 
 
 if __name__ == "__main__":

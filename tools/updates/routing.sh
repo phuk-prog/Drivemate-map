@@ -22,11 +22,21 @@ g++ -std=c++17 -O3 "$BUILDER/tools/routing_core/build_core.cpp" -lsqlite3 -o "$o
 python3 "$BUILDER/tools/routing_core/export.py" "$out/roads.osm.pbf" "$here" "$out/core.sqlite" "$out/extras.osm.pbf"
 follow=()
 [ -f "$out/old/uk.dmcore.order" ] && follow=(--follow "$out/old/uk.dmcore" "$out/old/uk.dmcore.order")
-"$out/build_core" "$out/core.sqlite" "$out/new/uk.dmcore" --order "$out/new/uk.dmcore.order" "${follow[@]}"
+"$out/build_core" "$out/core.sqlite" "$out/new/uk.dmcore" --order "$out/new/uk.dmcore.order" "${follow[@]}" 2>&1 | tee "$out/build.txt"
 [ "$(head -c 8 "$out/new/uk.dmcore")" = DMCORE04 ] || { echo "::error::The core is not format 4"; exit 1; }
 mv "$out/core.sqlite.ways" "$out/new/uk.dmcore.ways"
 "$TOOLS/dm_roadside_build" "$out/new/uk.dmcore" "$out/new/uk.dmcore.ways" "$out/cameras-found.tsv" "$out/new/uk-cameras.tsv"
 ls -l "$out/new"
+echo "::endgroup::"
+
+echo "::group::Is it believable?"
+python3 "$here/tools/updates/summary.py" make "$out/roads.osm.pbf" "$out/build.txt" "$out/publish/summary.json"
+if [ -f "$out/old/summary.json" ]; then
+  python3 "$here/tools/updates/summary.py" compare "$out/old/summary.json" "$out/publish/summary.json" | tee "$out/held-back.txt" ||
+    { [ "${ACCEPT:-}" = true ] && echo "Accepted by hand."; } || { echo "::error::Held back: too much changed at once"; exit 1; }
+fi
+rm -f "$out/held-back.txt"
+python3 "$here/tools/updates/find_errors.py" "$out/roads.osm.pbf" "$out/publish/map-errors.tsv" "$out/map-errors.md"
 echo "::endgroup::"
 
 echo "::group::Checks"

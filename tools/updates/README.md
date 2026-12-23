@@ -18,4 +18,16 @@ week in December 2026: North West England 0.7 MB instead of 245 MB.
 - Built with the engine in `phuk-prog/drivemate-app` and the routing builder in `phuk-prog/drivemate-improvements`.
 - Whole files are kept for the newest two releases made here; the deltas stay. Older releases are not touched.
 
+## What can go wrong, and what stops it
+
+| Trouble | What happens |
+|---|---|
+| Geofabrik is down or its file is broken | `fetch_uk.sh` uses our copy of the last map plus OpenStreetMap's daily changes |
+| A build or check fails | Nothing is published, phones keep a working map, an issue is opened (and closed when it works again), and it tries again every night |
+| The map itself was damaged (a road deleted, limits rewritten) | `summary.py` holds the build back and says what changed. If it is real, run by hand with "accept" ticked |
+| A change to these scripts, the app or the builder breaks the job | `checks.yml` rehearses the whole job on Wells for every pull request and every Wednesday |
+| GitHub switches the schedule off after 60 quiet days | the job switches itself on again each night |
+| This job is deleted or stops without a word | `map-watch.yml` in drivemate-app looks from outside every day and raises an issue there |
+| Mistakes that were always in the map | `find_errors.py` lists likely ones every week in one issue. A person checks each before it is changed in OpenStreetMap |
+
 Map data (c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright.
