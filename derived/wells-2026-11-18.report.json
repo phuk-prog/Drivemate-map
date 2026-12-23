@@ -7,7 +7,8 @@
   ],
   "dataset_id": "osm-pilot-wells-2026-11-18",
   "directed_road_records": 5386,
-  "driving_guidance": "BLOCKED_PENDING_DATA_LEGAL_SAFETY_REVIEW",
+  "driving_guidance": "APPROVED_FOR_DRIVING",
+  "driving_guidance_note": "Approved for driving by the owner, 22 Dec 2026 (chat). Earlier status BLOCKED_PENDING_DATA_LEGAL_SAFETY_REVIEW. Attribution and licence (ODbL, OpenStreetMap contributors) unchanged.",
   "estimated_speed_edges": 4343,
   "excluded_ways": {
     "no_car_access": [
