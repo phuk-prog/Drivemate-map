@@ -1,5 +1,7 @@
 # UK-wide map data — GitHub-only temporary storage
 
+> **Now:** maps are rebuilt weekly by `.github/workflows/map-updates.yml`, see `tools/updates/README.md`.
+
 > Historical pipeline reference: the owner-authorised cleanup removed ALL
 > existing workflow files. The schedules, workflow triggers and dispatch
 > instructions below are not active. No replacement automation or new audit
