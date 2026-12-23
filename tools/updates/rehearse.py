@@ -27,6 +27,26 @@ def parts(folder):
     publish.current = lambda kind: None
     assert publish.due("routing")
 
+    # A retry clears the leftovers of a broken upload, and never touches a finished release.
+    import tempfile
+    calls = []
+    def gh(*args):
+        calls.append(args[:3])
+        if args[1] == "list":
+            return json.dumps([{"tagName": "routing-20261222", "isDraft": draft}])
+        if args[1] == "create":
+            raise InterruptedError
+        return ""
+    publish.gh = gh
+    with tempfile.TemporaryDirectory() as empty:
+        for draft in (True, False):
+            calls.clear()
+            try:
+                publish.upload("routing", "routing-20261222", empty)
+            except (InterruptedError, SystemExit):
+                pass
+            assert (("release", "delete", "routing-20261222") in calls) == draft
+
     # A normal week passes. A lost motorway, an emptied county, limits rewritten or a network cut in two do not.
     old = {"km": {"motorway": 3700, "primary": 30000}, "main_road_km_by_square": {"107,-4": 800, "108,-4": 5},
            "limits": {"30 mph": 400000, "20 mph": 90000}, "facts": {"turn rules": 40000}, "joined_up": 9000000}

@@ -183,6 +183,12 @@ def upload(kind, release, folder):
     tag, name = LISTS[kind]
     files = sorted(str(f) for f in Path(folder).iterdir() if f.is_file())
     what = "routing files" if kind == "routing" else "detailed map regions"
+    # What an upload that died halfway left behind. A finished release of the same day is never replaced.
+    for old in json.loads(gh("release", "list", "--limit", "200", "--json", "tagName,isDraft")):
+        if old["tagName"] == release:
+            if not old["isDraft"]:
+                raise SystemExit(f"{release} is published already")
+            gh("release", "delete", release, "--yes")
     gh("release", "create", release, "--draft", "--title", release, "--notes",
        f"DriveMate {what}. {MADE_BY}\nMap data {CREDIT}.\nNot independently road-validated.")
     for f in files:
