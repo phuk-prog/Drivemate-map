@@ -22,7 +22,7 @@ week in December 2026: North West England 0.7 MB instead of 245 MB.
 
 | Trouble | What happens |
 |---|---|
-| Geofabrik is down or its file is broken | `fetch_uk.sh` uses our copy of the last map plus OpenStreetMap's daily changes |
+| Geofabrik is down or its file is broken | `fetch_uk.sh` uses our copy of the last map plus OpenStreetMap's daily changes. If that copy is missing, the one published on 15 Dec 2026. Rehearsed in `rehearse.sh` |
 | A build or check fails | Nothing is published, phones keep a working map, an issue is opened (and closed when it works again), and it tries again every night |
 | The map itself was damaged (a road deleted, limits rewritten) | `summary.py` holds the build back and says what changed. If it is real, run by hand with "accept" ticked |
 | A change to these scripts, the app or the builder breaks the job | `checks.yml` rehearses the whole job on Wells for every pull request and every Wednesday |

@@ -3,6 +3,7 @@
 
 rehearse.py parts UPDATES_DIR      publish.py, summary.py and alarm.py on made-up lists
 rehearse.py weeks WELLS.osm OUT    old.osm.pbf, and new.osm.pbf with a week's worth of changes and one planted mistake
+rehearse.py backup OUT             made-up download sites in OUT/sites, for the day Geofabrik is down
 rehearse.py after OUT              the planted mistake was found, and the lists for phones can be made
 """
 import datetime
@@ -106,6 +107,33 @@ def weeks(source, out):
     (out / "planted.txt").write_text(str(spoiled))
 
 
+def backup(out):
+    """OUT/sites/older: last week's Wells in two parts. OUT/sites/day: three days of changes, the last renames a road."""
+    import hashlib
+    import osmium
+    out = Path(out)
+    older, day = out / "sites/older", out / "sites/day/000/000"
+    older.mkdir(parents=True, exist_ok=True)
+    day.mkdir(parents=True, exist_ok=True)
+    raw, parts = (out / "old.osm.pbf").read_bytes(), []
+    for i, piece in enumerate((raw[:len(raw) // 2], raw[len(raw) // 2:])):
+        (older / f"part-{i}").write_bytes(piece)
+        parts.append({"name": f"part-{i}", "sha256": hashlib.sha256(piece).hexdigest()})
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    ago = lambda days: (today - datetime.timedelta(days=days)).isoformat()
+    (older / "manifest.json").write_text(json.dumps({"parts": parts, "source_replication_timestamp": ago(2) + "T21:21:21+00:00"}))
+    (out / "sites/day/state.txt").write_text("sequenceNumber=9\n")
+    for n in range(4, 10):
+        (day / f"{n:03d}.state.txt").write_text(f"sequenceNumber={n}\ntimestamp={ago(9 - n)}T00\\:00\\:00Z\n")
+        changes = day / f"{n:03d}.osc.gz"
+        changes.unlink(missing_ok=True)
+        with osmium.SimpleWriter(str(changes)) as w:
+            for o in osmium.FileProcessor(str(out / "old.osm.pbf")):
+                if n == 9 and o.is_way() and o.tags.get("highway") == "residential" and o.tags.get("name"):
+                    w.add(o.replace(tags=dict(o.tags, name="Backup Road"), version=o.version + 1))
+                    break
+
+
 def after(out):
     out = Path(out)
     planted = (out / "planted.txt").read_text()
@@ -126,4 +154,4 @@ def after(out):
 
 
 if __name__ == "__main__":
-    {"parts": parts, "weeks": weeks, "after": after}[sys.argv[1]](*sys.argv[2:])
+    {"parts": parts, "weeks": weeks, "backup": backup, "after": after}[sys.argv[1]](*sys.argv[2:])
