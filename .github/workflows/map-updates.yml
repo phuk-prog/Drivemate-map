@@ -85,7 +85,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DAY: ${{ steps.uk.outputs.day }}
         run: |
-          python3 tools/updates/publish.py upload routing "routing-${DAY//-/}" work/publish
+          python3 tools/updates/publish.py upload routing "$(cat work/release)" work/publish
           python3 tools/updates/publish.py keep-source work/uk.osm.pbf "$DAY"
       - name: The list of likely map mistakes
         if: github.event_name == 'schedule' || inputs.publish
