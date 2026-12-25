@@ -351,18 +351,21 @@ class Builder:
             self.stats["direction_only_turns_modelled"] += 1
 
     U_TURN_DEGREES = 135
+    U_TURN_METRES = 30
 
     def resolve_u_turns(self):
-        """U-turn relations between two different roads: ban (or force) the move only where it really turns back."""
+        """U-turn relations between two different roads: ban (or force) the move only where it really turns back.
+
+        Judged by the last points drawn and again over 30 m of each road: a road is often drawn curving into the gap in
+        the middle of a dual carriageway, so its last few metres alone look like an ordinary turn."""
         pending, self.pending_u_turns = self.pending_u_turns, []
         if not pending:
             return
-        vias = {p[1] for p in pending}
+        vias, named = {p[1] for p in pending}, {w for p in pending for w in p[2:]}
         arriving, leaving = {}, {}
         for way, src, dst in self.db.execute("SELECT way,src,dst FROM edges"):
-            if dst in vias:
+            if way in named:
                 arriving.setdefault((way, dst), set()).add(src)
-            if src in vias:
                 leaving.setdefault((way, src), set()).add(dst)
         coords = {}
 
@@ -375,14 +378,26 @@ class Builder:
             (la, lo), (lb, ob) = at(a), at(b)
             return math.degrees(math.atan2((ob - lo) * math.cos(math.radians(la)), lb - la))
 
+        def onward(way, via, first, links):
+            """The point about 30 m along the road from the junction, by way of `first`."""
+            last, here, gone = via, first, 0.0
+            while True:
+                (la, lo), (lb, ob) = at(last), at(here)
+                gone += math.hypot((lb - la) * 111195, (ob - lo) * 111195 * math.cos(math.radians(la)))
+                more = [n for n in links.get((way, here), ()) if n != last and at(n) is not None]
+                if gone >= self.U_TURN_METRES or len(more) != 1 or more[0] == via:
+                    return here
+                last, here = here, more[0]
+
         for kind, via, frm, to in pending:
             turned_back = False
             for prev in arriving.get((frm, via), ()):
                 for nxt in leaving.get((to, via), ()):
                     if at(via) is None or at(prev) is None or at(nxt) is None:
                         continue
-                    turn = abs((bearing(via, nxt) - bearing(prev, via) + 180) % 360 - 180)
-                    turned_back = turned_back or turn >= self.U_TURN_DEGREES
+                    for a, b in ((prev, nxt), (onward(frm, via, prev, arriving), onward(to, via, nxt, leaving))):
+                        turn = abs((bearing(via, b) - bearing(a, via) + 180) % 360 - 180)
+                        turned_back = turned_back or turn >= self.U_TURN_DEGREES
             if not turned_back:
                 self.stats["u_turn_tag_on_straight_continuation"] += 1
                 continue
