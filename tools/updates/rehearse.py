@@ -28,6 +28,24 @@ def parts(folder):
     publish.current = lambda kind: None
     assert publish.due("routing")
 
+    # "No U-turn" at the gap in a dual carriageway drawn with a curve (Terminal Road North, Manchester Airport, as mapped
+    # in December 2026) is kept; the same words on a road that simply goes on are not a ban.
+    sys.path.insert(0, str(Path(folder).resolve().parent))
+    import build_uk_roads
+    import tempfile as _t
+    with _t.TemporaryDirectory() as d:
+        b = build_uk_roads.Builder(str(Path(d) / "u.sqlite"))
+        road = {"highway": "unclassified", "maxspeed": "30 mph", "oneway": "yes"}
+        b.way(1, road, [(10, 53.364538, -2.271327), (11, 53.364621, -2.271675), (12, 53.364629, -2.271832), (13, 53.364599, -2.272188), (14, 53.364617, -2.272230)])
+        b.way(2, road, [(14, 53.364617, -2.272230), (15, 53.364637, -2.272190), (16, 53.364690, -2.271300)])
+        b.way(3, road, [(14, 53.364617, -2.272230), (17, 53.364700, -2.273000)])
+        for to in (2, 3):
+            b.turn({"type": "restriction", "restriction": "no_u_turn"}, [("from", "w", 1), ("via", "n", 14), ("to", "w", to)])
+        b.flush()
+        b.resolve_u_turns()
+        assert b.db.execute("SELECT from_way,to_way FROM restrictions").fetchall() == [(1, 2)], "U-turn bans"
+        b.db.close()
+
     # A retry clears the leftovers of a broken upload, and never touches a finished release.
     import tempfile
     calls = []
