@@ -71,7 +71,8 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p work
-          echo "day=$(bash tools/updates/fetch_uk.sh work/uk.osm.pbf | tail -1)" | tee -a "$GITHUB_OUTPUT"
+          day=$(bash tools/updates/fetch_uk.sh work/uk.osm.pbf | tail -1)   # on its own line, so a failure stops the job here
+          echo "day=$day" | tee -a "$GITHUB_OUTPUT"
       - name: Build, check and make the small updates
         env:
           APP: ${{ github.workspace }}/app
@@ -119,7 +120,8 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p work
-          echo "day=$(bash tools/updates/fetch_uk.sh work/uk.osm.pbf | tail -1)" | tee -a "$GITHUB_OUTPUT"
+          day=$(bash tools/updates/fetch_uk.sh work/uk.osm.pbf | tail -1)   # on its own line, so a failure stops the job here
+          echo "day=$day" | tee -a "$GITHUB_OUTPUT"
       - name: Build the regions and their small updates
         env:
           TOOLS: ${{ github.workspace }}/tools-built
