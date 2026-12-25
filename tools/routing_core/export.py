@@ -6,6 +6,7 @@ and turn rules are the same as in the road packs. Adds one table of per-road fac
 OUT.sqlite.ways: the road names, lanes, limits, signals and crossings the app's guidance needs, the enforcement
 relations (average-speed zones), where motorway carriageways end (for merge or lane gain), and a place index of towns,
 villages and streets for search when no road pack is installed (see CoreWays.java, format DMWAYS02)."""
+import datetime
 import re
 import hashlib
 import json
@@ -29,6 +30,39 @@ def weather_only(condition):
     parts = [p.split("@") for p in condition.split(";") if p.strip()]
     return bool(parts) and all(len(p) == 2 and p[1].strip(" ()").lower() in ("snow", "ice", "flood", "flooding", "wet")
                                for p in parts)
+
+
+MONTHS = {m: i + 1 for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
+DATE = re.compile(r"(20\d\d)(?:\s+(%s)[a-z]*(?:\s+(\d{1,2}))?)?(?!\d)" % "|".join(MONTHS))
+
+
+def ended(condition, today):
+    """Whether a dated condition ("2024 Mar 15 21:00-00:00; 2024 Mar 16 - 2024 Mar 17") is wholly in the past. False
+    whenever that is not certain: a part with no year comes round again, "2024+" has no end, and a range whose end has
+    no year may run into the next one."""
+    text = condition.strip().strip("()")
+    if "+" in text or not text:
+        return False
+    for part in filter(str.strip, text.split(";")):
+        dates = list(DATE.finditer(part))
+        if not dates:
+            return False
+        tail = part[dates[-1].end():]
+        if re.search("|".join(MONTHS) + r"|week|easter", tail, re.I):
+            last = (int(dates[-1][1]) + 1, 12, 31)
+        else:
+            last = max((int(d[1]), MONTHS.get(d[2], 12), int(d[3] or 31)) for d in dates)
+        if last >= today:
+            return False
+    return True
+
+
+def without_ended(value, today):
+    """A conditional tag without its clauses that are over ("no @ (2024 Mar 15 - 2024 Mar 18)"), or None if none is
+    left. Mappers seldom take a closure for roadworks off again, and it had kept part of the M25 shut for years."""
+    clauses = [c for c in re.split(r";(?![^()]*\))", value) if c.strip()]
+    kept = [c for c in clauses if "@" not in c or not ended(c.partition("@")[2], today)]
+    return value if len(kept) == len(clauses) else ";".join(kept) or None
 
 
 def duration_seconds(text):
@@ -236,6 +270,8 @@ def main(pbf, map_repo, out, extras=None):
     piers = []      # the ends of the car ferries
     ferry_times = []   # (way, how many times longer the real crossing takes than the builder's 10 km/h)
 
+    today = datetime.date.today().timetuple()[:3]
+
     class Relations(osmium.SimpleHandler):
         def __init__(self):
             super().__init__()
@@ -311,6 +347,12 @@ def main(pbf, map_repo, out, extras=None):
             if tags.get("ref"):
                 road_numbers[w.id] = tags["ref"]
             way_tags[w.id] = guidance(tags)
+            for key in [k for k in tags if k.endswith(":conditional")]:
+                left = without_ended(tags[key], today)
+                if left is None:
+                    del tags[key]
+                else:
+                    tags[key] = left
             # A road closed only in bad weather is open on an ordinary day.
             for key in [k for k in tags if k.endswith(":conditional") and weather_only(tags[k])]:
                 del tags[key]
