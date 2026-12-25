@@ -73,7 +73,7 @@ BIG_VEHICLE = re.compile(r"(seats|occupancy)\s*>=?\s*([7-9]|[1-9]\d+)"
 
 def lane_still_open(value):
     """A rule for one lane of several (a bus lane) leaves the road open."""
-    lanes = value.strip().split("|")
+    lanes = value.strip().strip("()").split("|")
     return len(lanes) > 1 and any(lane.strip() in ("", "yes", "permissive") for lane in lanes)
 
 
@@ -88,9 +88,12 @@ def concerns_cars(key, text):
         value, at, condition = clause.partition("@")
         if not at:
             return True
-        if BIG_VEHICLE.fullmatch(condition.strip().strip("()").strip().lower()):
+        who = condition.strip().strip("()").strip().lower()
+        # Learners may not use a motorway or parts of the A55; everyone else may.
+        if BIG_VEHICLE.fullmatch(who) or who == "learner":
             continue
-        if ":lanes" in key and lane_still_open(value):
+        # A bus lane at some hours. With one value for all the lanes it is still a rule for a lane, not for the road.
+        if ":lanes" in key and ("|" not in value or lane_still_open(value)):
             continue
         # "yes @ ..." only ever adds permission; on a one-way street it is "no @ ..." that does.
         if value.strip() in (("no",) if key.startswith("oneway") else OPEN):
