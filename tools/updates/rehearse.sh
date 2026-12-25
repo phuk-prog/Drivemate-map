@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # rehearse.sh OUT: the weekly job on Wells (osm/), last week and this week, with everything that can go wrong tried.
-# Needs $APP, $BUILDER and $TOOLS as routing.sh does. Nothing is published.
+# Needs $APP and $TOOLS as routing.sh does. Nothing is published.
 set -euo pipefail
 out=${1:?}
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -11,14 +11,14 @@ python3 "$here/tools/updates/rehearse.py" parts "$here/tools/updates"
 
 echo "== two weeks of Wells"
 python3 "$here/tools/updates/rehearse.py" weeks "$here/osm/wells-somerset-2026-11-18.osm" "$out"
-g++ -std=c++17 -O2 "$BUILDER/tools/routing_core/build_core.cpp" -lsqlite3 -o "$out/build_core"
+g++ -std=c++17 -O2 "$here/tools/routing_core/build_core.cpp" -lsqlite3 -o "$out/build_core"
 mkdir -p "$out/old" "$out/new" "$out/publish"
 for week in old new; do
   osmium tags-filter "$out/$week.osm.pbf" w/highway w/route=ferry r/type=restriction n/barrier -o "$out/$week-roads.osm.pbf" --overwrite --no-progress
   osmium tags-filter "$out/$week.osm.pbf" r/type=enforcement n/place -o "$out/$week-extras.osm.pbf" --overwrite --no-progress
   python3 "$APP/tools/roadside/lanes.py" "$out/$week.osm.pbf" "$out/$week/uk-lanes.tsv"
   python3 "$APP/tools/roadside/extract.py" "$out/$week.osm.pbf" "$out/$week-cameras.tsv"
-  python3 "$BUILDER/tools/routing_core/export.py" "$out/$week-roads.osm.pbf" "$here" "$out/$week.sqlite" "$out/$week-extras.osm.pbf"
+  python3 "$here/tools/routing_core/export.py" "$out/$week-roads.osm.pbf" "$here" "$out/$week.sqlite" "$out/$week-extras.osm.pbf"
   follow=()
   [ "$week" = new ] && follow=(--follow "$out/old/uk.dmcore" "$out/old/uk.dmcore.order")
   "$out/build_core" "$out/$week.sqlite" "$out/$week/uk.dmcore" --order "$out/$week/uk.dmcore.order" "${follow[@]}" 2>&1 | tee "$out/$week-build.txt" | tail -2

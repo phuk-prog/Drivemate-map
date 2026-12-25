@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '41 12 * * 3'   # the app and the builder change too: rehearse mid-week, before the next build is due
+    - cron: '41 12 * * 3'   # the app changes too: rehearse mid-week, before the next build is due
 
 permissions:
   contents: read
@@ -24,11 +24,6 @@ jobs:
           repository: phuk-prog/drivemate-app
           path: app
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: phuk-prog/drivemate-improvements
-          path: builder
-          persist-credentials: false
       - name: The weekly job is still here and still on a schedule
         run: |
           python3 - <<'PY'
@@ -42,6 +37,5 @@ jobs:
       - name: Rehearsal
         env:
           APP: ${{ github.workspace }}/app
-          BUILDER: ${{ github.workspace }}/builder
           TOOLS: ${{ github.workspace }}/tools-built
         run: bash tools/updates/rehearse.sh rehearsal

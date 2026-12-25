@@ -9,11 +9,10 @@ does not clear source-data, attribution or redistribution obligations.
 
 ## Automation and audit status
 
-The owner requested removal of the old audit/test suites and EVERY existing
-workflow from this repository and the Drivemate-build repository (not
-accessible from the current DriveMate repository set). No replacement workflow
-has been added. Automated source refresh, map builds, publishing and old
-test jobs are no longer configured by the current workflow tree.
+The old audit/test suites and workflows were removed at the owner's request in
+December 2026. Two workflows have been added since: `map-updates.yml` rebuilds
+and publishes the maps about weekly, and `checks.yml` rehearses that job on
+every pull request and every Wednesday. See tools/updates/README.md.
 
 The new remote audit plan (docs/audits/remote-v1/PLAN.md) is not in any
 repository this session can access. It is preparation only. Tests, builds and workflows are allowed now; Stage 1 of

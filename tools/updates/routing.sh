@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # routing.sh UK.osm.pbf DAY OUT: the week's routing files, their deltas and routing.json, in OUT/publish.
-# Needs: $APP (drivemate-app), $BUILDER (drivemate-improvements), $TOOLS (the engine's tools, built).
+# Needs: $APP (drivemate-app), $TOOLS (the engine's tools, built).
 set -euo pipefail
 uk=$1 day=$2 out=${3:?}
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -18,8 +18,8 @@ osmium tags-filter "$uk" w/highway w/route=ferry r/type=restriction n/barrier -o
 osmium tags-filter "$uk" r/type=enforcement n/place -o "$out/extras.osm.pbf" --overwrite --no-progress
 python3 "$APP/tools/roadside/extract.py" "$uk" "$out/cameras-found.tsv"
 python3 "$APP/tools/roadside/lanes.py" "$uk" "$out/new/uk-lanes.tsv"
-g++ -std=c++17 -O3 "$BUILDER/tools/routing_core/build_core.cpp" -lsqlite3 -o "$out/build_core"
-python3 "$BUILDER/tools/routing_core/export.py" "$out/roads.osm.pbf" "$here" "$out/core.sqlite" "$out/extras.osm.pbf"
+g++ -std=c++17 -O3 "$here/tools/routing_core/build_core.cpp" -lsqlite3 -o "$out/build_core"
+python3 "$here/tools/routing_core/export.py" "$out/roads.osm.pbf" "$here" "$out/core.sqlite" "$out/extras.osm.pbf"
 follow=()
 [ -f "$out/old/uk.dmcore.order" ] && follow=(--follow "$out/old/uk.dmcore" "$out/old/uk.dmcore.order")
 "$out/build_core" "$out/core.sqlite" "$out/new/uk.dmcore" --order "$out/new/uk.dmcore.order" "${follow[@]}" 2>&1 | tee "$out/build.txt"
