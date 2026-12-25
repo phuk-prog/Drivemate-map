@@ -361,11 +361,14 @@ class Builder:
             self.db.executemany("INSERT INTO restrictions VALUES (?,?,?,?)", sorted(rows))
             self.stats["direction_only_turns_modelled"] += 1
 
-    U_TURN_DEGREES = 135
+    U_TURN_DEGREES = 60
     U_TURN_METRES = 30
 
     def resolve_u_turns(self):
-        """U-turn relations between two different roads: ban (or force) the move only where it really turns back.
+        """U-turn relations between two different roads: ban (or force) the move unless it goes much the same way.
+
+        The rule names both roads, so the move from one to the other is banned however wide the turn is drawn. Only a
+        "U-turn" straight on from one road into the next is a slip of the mapper's.
 
         Judged by the last points drawn and again over 30 m of each road: a road is often drawn curving into the gap in
         the middle of a dual carriageway, so its last few metres alone look like an ordinary turn."""
