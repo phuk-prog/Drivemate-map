@@ -43,10 +43,12 @@ def digest(path):
     return h.hexdigest()
 
 
-def access(tags):
+def access(tags, side=""):
+    """Whether a car may use the road: True, False, or None when the map does not say. `side` is ":forward" or
+    ":backward" for one direction only: a street can be shut to cars one way and open the other (bus contraflows)."""
     answer = True
     for key in ("access", "vehicle", "motor_vehicle", "motorcar"):
-        value = tags.get(key)
+        value = tags.get(key + side) or tags.get(key)
         if value is None:
             continue
         if value in DENY:
@@ -71,7 +73,7 @@ BIG_VEHICLE = re.compile(r"(seats|occupancy)\s*>=?\s*([7-9]|[1-9]\d+)"
 
 def lane_still_open(value):
     """A rule for one lane of several (a bus lane) leaves the road open."""
-    lanes = value.strip().split("|")
+    lanes = value.strip().strip("()").split("|")
     return len(lanes) > 1 and any(lane.strip() in ("", "yes", "permissive") for lane in lanes)
 
 
@@ -86,7 +88,9 @@ def concerns_cars(key, text):
         value, at, condition = clause.partition("@")
         if not at:
             return True
-        if BIG_VEHICLE.fullmatch(condition.strip().strip("()").strip().lower()):
+        who = condition.strip().strip("()").strip().lower()
+        # Learners may not use a motorway or parts of the A55; everyone else may.
+        if BIG_VEHICLE.fullmatch(who) or who == "learner":
             continue
         if ":lanes" in key and lane_still_open(value):
             continue
@@ -118,7 +122,8 @@ def car_conditional(tags):
 
 
 def direction(tags):
-    value = tags.get("oneway")
+    value = next((tags[key] for key in ("oneway:motorcar", "oneway:motor_vehicle", "oneway:vehicle", "oneway")
+                  if key in tags), None)
     if value is None:
         return "F" if tags.get("highway") in ("motorway", "motorway_link") or \
             tags.get("junction") in ("roundabout", "circular") else "B"
@@ -133,9 +138,9 @@ def kph(tags):
         try:
             speed = float(raw[:-3].strip()) * 1.609344 if raw.endswith("mph") else (
                 float(raw[:-4].strip()) if raw.endswith("km/h") else float(raw))
-            if not 5 <= speed <= 160:
+            if not 1 <= speed <= 160:
                 return None
-            return speed
+            return max(speed, 5.0)   # "3 mph" on a private estate: slow, but a road
         except ValueError:
             pass  # Unknown designation: estimated travel time, never a displayed legal speed.
     return SPEED.get(tags.get("highway"), 10)
@@ -169,6 +174,7 @@ class Builder:
             CREATE TABLE restrictions(via INTEGER NOT NULL, from_way INTEGER NOT NULL,
                 to_way INTEGER NOT NULL, policy INTEGER NOT NULL);
             CREATE TABLE blocked(id INTEGER PRIMARY KEY);
+            -- nothing is written here since Dec 2026: a rule that cannot be applied does not shut its road
             CREATE TABLE blocked_ways(id INTEGER PRIMARY KEY);
             CREATE TABLE places(name TEXT NOT NULL COLLATE NOCASE, lat REAL NOT NULL,
                 lon REAL NOT NULL, kind TEXT NOT NULL);
@@ -198,11 +204,13 @@ class Builder:
         if ferry and tags.get("motorcar") not in ALLOW and tags.get("motor_vehicle") not in ALLOW:
             self.stats["excluded_ferry_without_explicit_car_access"] += 1
             return
+        # Signed shut in one direction. The road as a whole still has to be one for cars.
+        shut = {d for d, side in (("F", ":forward"), ("R", ":backward")) if access(tags, side) is not True}
         if tags.get("area") == "yes" or access(tags) is not True or direction(tags) is None:
             self.stats["excluded_access_or_direction"] += 1
             return
         closed = closed_directions(tags)
-        allowed = {"B": {"F", "R"}, "F": {"F"}, "R": {"R"}}[direction(tags)] - closed
+        allowed = {"B": {"F", "R"}, "F": {"F"}, "R": {"R"}}[direction(tags)] - closed - shut
         if not allowed and not (ferry and not closed):
             self.stats["excluded_conditional_access_or_direction"] += 1
             return
@@ -217,10 +225,16 @@ class Builder:
         segs = []
         for (a, alat, alon), (b, blat, blon) in zip(refs, refs[1:]):
             meters = distance((alat, alon), (blat, blon))
-            if a == b or not math.isfinite(meters) or meters <= 0.05:
+            if not math.isfinite(meters):
                 self.stats["excluded_invalid_segment"] += 1
                 return
-            segs.append((a, b, meters))
+            if a == b:
+                continue   # the same point drawn twice
+            # Two points on top of each other: still two points, as another road may join at either.
+            segs.append((a, b, max(meters, 0.1)))
+        if not segs:
+            self.stats["excluded_invalid_segment"] += 1
+            return
         if any(tags.get(k) not in (None, "yes", "no") for k in ("toll", "toll:motorcar")):
             self.stats["excluded_unknown_toll"] += 1
             return
@@ -267,10 +281,7 @@ class Builder:
             self.pending_direction_turns.append((kind, via_nodes[0], frm[0]))
             return
         if len(frm) != 1 or len(to) != 1 or kind not in TURN_TYPES:
-            uncertain = frm or to
-            if uncertain:
-                self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (uncertain[0],))
-            self.stats["conservatively_blocked_incomplete_turn"] += 1
+            self.stats["incomplete_turn_left_out"] += 1
             return
         if len(via_nodes) == 1 and not via_ways:
             via = via_nodes[0]
@@ -279,8 +290,7 @@ class Builder:
             self.pending_via_way_turns.append((kind, frm[0], via_ways, to[0]))
             return
         else:
-            self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm[0],))
-            self.stats["conservatively_blocked_incomplete_turn"] += 1
+            self.stats["incomplete_turn_left_out"] += 1
             return
         # Conditional turns deliberately enforce the restrictive policy all week,
         # until a time-aware on-road matcher is independently validated.
@@ -305,7 +315,7 @@ class Builder:
     def resolve_direction_turns(self):
         """no_left_turn / no_right_turn / no_straight_on / no_u_turn that name only the road they start on: ban every
         move from that road at the junction whose turn angle lies in the named direction. If the road never reaches
-        the junction (or the junction has no other exit) the road is blocked as before."""
+        the junction the rule cannot be applied and is left out."""
         pending, self.pending_direction_turns = self.pending_direction_turns, []
         if not pending:
             return
@@ -344,17 +354,19 @@ class Builder:
                     if banned:
                         rows.add((via, frm, way, 1))
             if not arriving.get((frm, via)):
-                self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm,))
-                self.stats["conservatively_blocked_incomplete_turn"] += 1
+                self.stats["incomplete_turn_left_out"] += 1
                 continue
             self.db.executemany("INSERT INTO restrictions VALUES (?,?,?,?)", sorted(rows))
             self.stats["direction_only_turns_modelled"] += 1
 
-    U_TURN_DEGREES = 135
+    U_TURN_DEGREES = 60
     U_TURN_METRES = 30
 
     def resolve_u_turns(self):
-        """U-turn relations between two different roads: ban (or force) the move only where it really turns back.
+        """U-turn relations between two different roads: ban (or force) the move unless it goes much the same way.
+
+        The rule names both roads, so the move from one to the other is banned however wide the turn is drawn. Only a
+        "U-turn" straight on from one road into the next is a slip of the mapper's.
 
         Judged by the last points drawn and again over 30 m of each road: a road is often drawn curving into the gap in
         the middle of a dual carriageway, so its last few metres alone look like an ordinary turn."""
@@ -419,7 +431,7 @@ class Builder:
         only_*: at the junction where the first road meets the connector, the connector is the only move; for a
                 short connector (<= 50 m) the move from it onto the last road is the only one too.
         A connector that is not in the car graph means no car can make the move: nothing is needed. When no junction
-        can be found the first road stays blocked, as before."""
+        can be found the rule cannot be applied and is left out."""
         pending, self.pending_via_way_turns = self.pending_via_way_turns, []
         if not pending:
             return
@@ -475,8 +487,7 @@ class Builder:
                 else:
                     rows = [(j, a, b, 1) for j, a, b in last]
             if not rows:
-                self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm,))
-                self.stats["conservatively_blocked_via_way"] += 1
+                self.stats["via_way_turn_left_out"] += 1
                 continue
             self.db.executemany("INSERT INTO restrictions VALUES (?,?,?,?)", rows)
             self.stats["via_way_turns_modelled"] += 1

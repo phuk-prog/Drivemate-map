@@ -6,6 +6,7 @@ and turn rules are the same as in the road packs. Adds one table of per-road fac
 OUT.sqlite.ways: the road names, lanes, limits, signals and crossings the app's guidance needs, the enforcement
 relations (average-speed zones), where motorway carriageways end (for merge or lane gain), and a place index of towns,
 villages and streets for search when no road pack is installed (see CoreWays.java, format DMWAYS02)."""
+import datetime
 import re
 import hashlib
 import json
@@ -29,6 +30,39 @@ def weather_only(condition):
     parts = [p.split("@") for p in condition.split(";") if p.strip()]
     return bool(parts) and all(len(p) == 2 and p[1].strip(" ()").lower() in ("snow", "ice", "flood", "flooding", "wet")
                                for p in parts)
+
+
+MONTHS = {m: i + 1 for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
+DATE = re.compile(r"(20\d\d)(?:\s+(%s)[a-z]*(?:\s+(\d{1,2}))?)?(?!\d)" % "|".join(MONTHS))
+
+
+def ended(condition, today):
+    """Whether a dated condition ("2024 Mar 15 21:00-00:00; 2024 Mar 16 - 2024 Mar 17") is wholly in the past. False
+    whenever that is not certain: a part with no year comes round again, "2024+" has no end, and a range whose end has
+    no year may run into the next one."""
+    text = condition.strip().strip("()")
+    if "+" in text or not text:
+        return False
+    for part in filter(str.strip, text.split(";")):
+        dates = list(DATE.finditer(part))
+        if not dates:
+            return False
+        tail = part[dates[-1].end():]
+        if re.search("|".join(MONTHS) + r"|week|easter", tail, re.I):
+            last = (int(dates[-1][1]) + 1, 12, 31)
+        else:
+            last = max((int(d[1]), MONTHS.get(d[2], 12), int(d[3] or 31)) for d in dates)
+        if last >= today:
+            return False
+    return True
+
+
+def without_ended(value, today):
+    """A conditional tag without its clauses that are over ("no @ (2024 Mar 15 - 2024 Mar 18)"), or None if none is
+    left. Mappers seldom take a closure for roadworks off again, and it had kept part of the M25 shut for years."""
+    clauses = [c for c in re.split(r";(?![^()]*\))", value) if c.strip()]
+    kept = [c for c in clauses if "@" not in c or not ended(c.partition("@")[2], today)]
+    return value if len(kept) == len(clauses) else ";".join(kept) or None
 
 
 def duration_seconds(text):
@@ -62,6 +96,9 @@ def seasonal_ferry(tags):
 
 
 ACCESS_KEYS = ("access", "vehicle", "motor_vehicle", "motorcar")
+
+
+SHUT_ONE_WAY = [["no"], ["agricultural"], ["forestry"], ["bus"], ["psv"], ["emergency"]]
 
 
 def beside(position, places, metres=200):
@@ -233,6 +270,8 @@ def main(pbf, map_repo, out, extras=None):
     piers = []      # the ends of the car ferries
     ferry_times = []   # (way, how many times longer the real crossing takes than the builder's 10 km/h)
 
+    today = datetime.date.today().timetuple()[:3]
+
     class Relations(osmium.SimpleHandler):
         def __init__(self):
             super().__init__()
@@ -308,12 +347,26 @@ def main(pbf, map_repo, out, extras=None):
             if tags.get("ref"):
                 road_numbers[w.id] = tags["ref"]
             way_tags[w.id] = guidance(tags)
+            if public_track(w.tags):   # 15 mph is our guess at its pace, never a limit to show
+                way_tags[w.id].pop("maxspeed")
+                if w.tags.get("maxspeed"):
+                    way_tags[w.id]["maxspeed"] = w.tags["maxspeed"]
+            for key in [k for k in tags if k.endswith(":conditional")]:
+                left = without_ended(tags[key], today)
+                if left is None:
+                    del tags[key]
+                else:
+                    tags[key] = left
             # A road closed only in bad weather is open on an ordinary day.
             for key in [k for k in tags if k.endswith(":conditional") and weather_only(tags[k])]:
                 del tags[key]
             private = private_road(tags)
             owners = owners_road(tags)
             if private:
+                # Opened to reach a place on it, but not in a direction that is signed shut.
+                for side in (":forward", ":backward"):
+                    if [tags[key + side] for key in ACCESS_KEYS if key + side in tags][-1:] in SHUT_ONE_WAY:
+                        tags["motorcar" + side] = "no"
                 for key in ACCESS_KEYS:
                     tags.pop(key, None)
                 tags["motorcar"] = "yes"
@@ -357,6 +410,10 @@ def main(pbf, map_repo, out, extras=None):
         vias = [m for m in members if m[0] == "via"]
         if not froms or not (tos or vias):
             return
+        # Read as the builder reads it.
+        kind = tags.get("restriction:motorcar") or tags.get("restriction:motor_vehicle") or tags.get("restriction")
+        if not tos and kind not in others and kind not in ("no_left_turn", "no_right_turn", "no_straight_on", "no_u_turn"):
+            return   # it does not say where to, and its name does not either
         if not tos and tags.get("restriction") in others and [m[1] for m in vias] == ["n"]:
             for kind in others[tags["restriction"]]:
                 for f in froms:
@@ -371,8 +428,10 @@ def main(pbf, map_repo, out, extras=None):
                     shared = ends.get(f[2], set()) & ends.get(t[2], set())
                     if not shared:
                         continue   # the roads do not meet: there is no turn to ban
-                    if len(shared) == 1:
-                        via = [("via", "n", next(iter(shared)))]
+                    # Where they meet more than once it does not say at which: it holds at each.
+                    for node in sorted(shared):
+                        yield tags, [f, t, ("via", "n", node)]
+                    continue
                 yield tags, [m for m in (f, t) if m] + via
 
     rings, road_numbers = {}, {}   # roundabouts (1), slip roads (2) and road numbers, for the rules about turning round
