@@ -347,6 +347,10 @@ def main(pbf, map_repo, out, extras=None):
             if tags.get("ref"):
                 road_numbers[w.id] = tags["ref"]
             way_tags[w.id] = guidance(tags)
+            if public_track(w.tags):   # 15 mph is our guess at its pace, never a limit to show
+                way_tags[w.id].pop("maxspeed")
+                if w.tags.get("maxspeed"):
+                    way_tags[w.id]["maxspeed"] = w.tags["maxspeed"]
             for key in [k for k in tags if k.endswith(":conditional")]:
                 left = without_ended(tags[key], today)
                 if left is None:
