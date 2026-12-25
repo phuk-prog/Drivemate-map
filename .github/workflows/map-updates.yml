@@ -64,11 +64,6 @@ jobs:
           repository: phuk-prog/drivemate-app
           path: app
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: phuk-prog/drivemate-improvements
-          path: builder
-          persist-credentials: false
       - name: Room, memory and tools
         run: bash tools/updates/machine.sh app
       - name: The newest UK map
@@ -81,7 +76,6 @@ jobs:
       - name: Build, check and make the small updates
         env:
           APP: ${{ github.workspace }}/app
-          BUILDER: ${{ github.workspace }}/builder
           TOOLS: ${{ github.workspace }}/tools-built
           ACCEPT: ${{ inputs.accept }}
         run: bash tools/updates/routing.sh work/uk.osm.pbf "${{ steps.uk.outputs.day }}" work
