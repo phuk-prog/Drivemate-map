@@ -136,9 +136,9 @@ def kph(tags):
         try:
             speed = float(raw[:-3].strip()) * 1.609344 if raw.endswith("mph") else (
                 float(raw[:-4].strip()) if raw.endswith("km/h") else float(raw))
-            if not 5 <= speed <= 160:
+            if not 1 <= speed <= 160:
                 return None
-            return speed
+            return max(speed, 5.0)   # "3 mph" on a private estate: slow, but a road
         except ValueError:
             pass  # Unknown designation: estimated travel time, never a displayed legal speed.
     return SPEED.get(tags.get("highway"), 10)
@@ -222,10 +222,16 @@ class Builder:
         segs = []
         for (a, alat, alon), (b, blat, blon) in zip(refs, refs[1:]):
             meters = distance((alat, alon), (blat, blon))
-            if a == b or not math.isfinite(meters) or meters <= 0.05:
+            if not math.isfinite(meters):
                 self.stats["excluded_invalid_segment"] += 1
                 return
-            segs.append((a, b, meters))
+            if a == b:
+                continue   # the same point drawn twice
+            # Two points on top of each other: still two points, as another road may join at either.
+            segs.append((a, b, max(meters, 0.1)))
+        if not segs:
+            self.stats["excluded_invalid_segment"] += 1
+            return
         if any(tags.get(k) not in (None, "yes", "no") for k in ("toll", "toll:motorcar")):
             self.stats["excluded_unknown_toll"] += 1
             return
