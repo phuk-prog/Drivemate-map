@@ -43,10 +43,12 @@ def digest(path):
     return h.hexdigest()
 
 
-def access(tags):
+def access(tags, side=""):
+    """Whether a car may use the road: True, False, or None when the map does not say. `side` is ":forward" or
+    ":backward" for one direction only: a street can be shut to cars one way and open the other (bus contraflows)."""
     answer = True
     for key in ("access", "vehicle", "motor_vehicle", "motorcar"):
-        value = tags.get(key)
+        value = tags.get(key + side) or tags.get(key)
         if value is None:
             continue
         if value in DENY:
@@ -118,7 +120,8 @@ def car_conditional(tags):
 
 
 def direction(tags):
-    value = tags.get("oneway")
+    value = next((tags[key] for key in ("oneway:motorcar", "oneway:motor_vehicle", "oneway:vehicle", "oneway")
+                  if key in tags), None)
     if value is None:
         return "F" if tags.get("highway") in ("motorway", "motorway_link") or \
             tags.get("junction") in ("roundabout", "circular") else "B"
@@ -198,11 +201,13 @@ class Builder:
         if ferry and tags.get("motorcar") not in ALLOW and tags.get("motor_vehicle") not in ALLOW:
             self.stats["excluded_ferry_without_explicit_car_access"] += 1
             return
+        # Signed shut in one direction. The road as a whole still has to be one for cars.
+        shut = {d for d, side in (("F", ":forward"), ("R", ":backward")) if access(tags, side) is not True}
         if tags.get("area") == "yes" or access(tags) is not True or direction(tags) is None:
             self.stats["excluded_access_or_direction"] += 1
             return
         closed = closed_directions(tags)
-        allowed = {"B": {"F", "R"}, "F": {"F"}, "R": {"R"}}[direction(tags)] - closed
+        allowed = {"B": {"F", "R"}, "F": {"F"}, "R": {"R"}}[direction(tags)] - closed - shut
         if not allowed and not (ferry and not closed):
             self.stats["excluded_conditional_access_or_direction"] += 1
             return

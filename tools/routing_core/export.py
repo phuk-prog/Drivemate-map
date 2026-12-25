@@ -64,6 +64,9 @@ def seasonal_ferry(tags):
 ACCESS_KEYS = ("access", "vehicle", "motor_vehicle", "motorcar")
 
 
+SHUT_ONE_WAY = [["no"], ["agricultural"], ["forestry"], ["bus"], ["psv"], ["emergency"]]
+
+
 def beside(position, places, metres=200):
     """True when a (lat, lon) is within `metres` of any of the places."""
     lat, lon = position
@@ -314,6 +317,10 @@ def main(pbf, map_repo, out, extras=None):
             private = private_road(tags)
             owners = owners_road(tags)
             if private:
+                # Opened to reach a place on it, but not in a direction that is signed shut.
+                for side in (":forward", ":backward"):
+                    if [tags[key + side] for key in ACCESS_KEYS if key + side in tags][-1:] in SHUT_ONE_WAY:
+                        tags["motorcar" + side] = "no"
                 for key in ACCESS_KEYS:
                     tags.pop(key, None)
                 tags["motorcar"] = "yes"
