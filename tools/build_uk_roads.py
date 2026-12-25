@@ -172,6 +172,7 @@ class Builder:
             CREATE TABLE restrictions(via INTEGER NOT NULL, from_way INTEGER NOT NULL,
                 to_way INTEGER NOT NULL, policy INTEGER NOT NULL);
             CREATE TABLE blocked(id INTEGER PRIMARY KEY);
+            -- nothing is written here since Dec 2026: a rule that cannot be applied does not shut its road
             CREATE TABLE blocked_ways(id INTEGER PRIMARY KEY);
             CREATE TABLE places(name TEXT NOT NULL COLLATE NOCASE, lat REAL NOT NULL,
                 lon REAL NOT NULL, kind TEXT NOT NULL);
@@ -278,10 +279,7 @@ class Builder:
             self.pending_direction_turns.append((kind, via_nodes[0], frm[0]))
             return
         if len(frm) != 1 or len(to) != 1 or kind not in TURN_TYPES:
-            uncertain = frm or to
-            if uncertain:
-                self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (uncertain[0],))
-            self.stats["conservatively_blocked_incomplete_turn"] += 1
+            self.stats["incomplete_turn_left_out"] += 1
             return
         if len(via_nodes) == 1 and not via_ways:
             via = via_nodes[0]
@@ -290,8 +288,7 @@ class Builder:
             self.pending_via_way_turns.append((kind, frm[0], via_ways, to[0]))
             return
         else:
-            self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm[0],))
-            self.stats["conservatively_blocked_incomplete_turn"] += 1
+            self.stats["incomplete_turn_left_out"] += 1
             return
         # Conditional turns deliberately enforce the restrictive policy all week,
         # until a time-aware on-road matcher is independently validated.
@@ -316,7 +313,7 @@ class Builder:
     def resolve_direction_turns(self):
         """no_left_turn / no_right_turn / no_straight_on / no_u_turn that name only the road they start on: ban every
         move from that road at the junction whose turn angle lies in the named direction. If the road never reaches
-        the junction (or the junction has no other exit) the road is blocked as before."""
+        the junction the rule cannot be applied and is left out."""
         pending, self.pending_direction_turns = self.pending_direction_turns, []
         if not pending:
             return
@@ -355,8 +352,7 @@ class Builder:
                     if banned:
                         rows.add((via, frm, way, 1))
             if not arriving.get((frm, via)):
-                self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm,))
-                self.stats["conservatively_blocked_incomplete_turn"] += 1
+                self.stats["incomplete_turn_left_out"] += 1
                 continue
             self.db.executemany("INSERT INTO restrictions VALUES (?,?,?,?)", sorted(rows))
             self.stats["direction_only_turns_modelled"] += 1
@@ -433,7 +429,7 @@ class Builder:
         only_*: at the junction where the first road meets the connector, the connector is the only move; for a
                 short connector (<= 50 m) the move from it onto the last road is the only one too.
         A connector that is not in the car graph means no car can make the move: nothing is needed. When no junction
-        can be found the first road stays blocked, as before."""
+        can be found the rule cannot be applied and is left out."""
         pending, self.pending_via_way_turns = self.pending_via_way_turns, []
         if not pending:
             return
@@ -489,8 +485,7 @@ class Builder:
                 else:
                     rows = [(j, a, b, 1) for j, a, b in last]
             if not rows:
-                self.db.execute("INSERT OR IGNORE INTO blocked_ways VALUES (?)", (frm,))
-                self.stats["conservatively_blocked_via_way"] += 1
+                self.stats["via_way_turn_left_out"] += 1
                 continue
             self.db.executemany("INSERT INTO restrictions VALUES (?,?,?,?)", rows)
             self.stats["via_way_turns_modelled"] += 1

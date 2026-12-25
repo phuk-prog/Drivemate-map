@@ -14,6 +14,7 @@ from pathlib import Path
 
 
 def parts(folder):
+    road_rules(Path(folder).resolve().parent)
     sys.path.insert(0, folder)
     import alarm
     import publish
@@ -96,6 +97,51 @@ def parts(folder):
     before = len(done)
     alarm.main("clear", "Never raised", "b", run)
     assert len(done) == before + 1   # it only looked
+
+
+def road_rules(tools):
+    """Mistakes the check of every UK road found on 25 Dec 2026, so that they stay mended."""
+    import sqlite3
+    import tempfile
+    sys.path[:0] = [str(tools), str(tools / "routing_core")]
+    import build_uk_roads
+    import export
+
+    a, b, c = (1, 51.5, -0.1), (2, 51.501, -0.1), (3, 51.502, -0.1)
+
+    def ways_open(tags, refs=(a, b), turns=()):
+        """The directions a car may drive a road, "F" along it and "R" back; "" when it is left out."""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "r.sqlite"
+            builder = build_uk_roads.Builder(str(path))
+            builder.way(7, dict({"highway": "primary"}, **tags), list(refs))
+            for turn, members in turns:
+                builder.turn(dict(turn, type="restriction"), members)
+            builder.finish("t", "0" * 64, 0) if builder.stats["ways"] else builder.flush()
+            db = sqlite3.connect(path)
+            assert not db.execute("SELECT * FROM blocked_ways").fetchall()
+            pairs = {(s, e) for s, e in db.execute("SELECT src,dst FROM edges")}
+            first, last = refs[0][0], refs[-1][0]
+            return ("F" if any(s == first for s, _ in pairs) else "") + ("R" if any(s == last for s, _ in pairs) else "")
+
+    assert ways_open({}) == "FR"
+    # New Oxford Street: buses only against the flow.
+    assert ways_open({"vehicle:backward": "no", "bus:backward": "designated"}) == "F"
+    assert ways_open({"access:forward": "no"}) == "R"
+    assert ways_open({"access": "no", "motor_vehicle": "yes", "vehicle:backward": "no"}) == "FR"   # the more exact one wins
+    assert ways_open({"oneway:vehicle": "yes"}) == "F"
+    assert ways_open({"motor_vehicle:conditional": "no @ (Mo-Fr 08:00-09:00)"}) == ""
+    # Two points in one place (part of the A350), and a very low limit.
+    assert ways_open({}, (a, (4, 51.5, -0.1000001), b)) == "FR"
+    assert ways_open({"maxspeed": "3 mph"}) == "FR"
+    # A rule that does not say enough shuts nothing.
+    assert ways_open({}, (a, b, c), [({"restriction": "no_right_turn"}, [("from", "w", 7), ("to", "w", 8)])]) == "FR"
+
+    today = (2026, 12, 25)
+    m25 = "(2024 Mar 15 21:00-00:00; 2024 Mar 16 - 2024 Mar 17; 2024 Mar 18 00:00-06:00)"
+    assert export.without_ended("no @ " + m25, today) is None
+    for still in ("(Mo-Fr 08:00-09:00)", "(2019 Sep 16+)", "(2026 Dec 20-Jan 5)", "(2026 Dec 1-2027 Feb 3)", "(2019 Apr 15-2019 Jun 24; Mo-Fr 07:00-09:00)"):
+        assert export.without_ended("no @ " + still, today), still
 
 
 def weeks(source, out):
