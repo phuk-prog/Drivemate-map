@@ -92,8 +92,7 @@ def concerns_cars(key, text):
         # Learners may not use a motorway or parts of the A55; everyone else may.
         if BIG_VEHICLE.fullmatch(who) or who == "learner":
             continue
-        # A bus lane at some hours. With one value for all the lanes it is still a rule for a lane, not for the road.
-        if ":lanes" in key and ("|" not in value or lane_still_open(value)):
+        if ":lanes" in key and lane_still_open(value):
             continue
         # "yes @ ..." only ever adds permission; on a one-way street it is "no @ ..." that does.
         if value.strip() in (("no",) if key.startswith("oneway") else OPEN):

@@ -134,6 +134,7 @@ def road_rules(tools):
     # Learners (A55), and a bus lane at rush hour (A660), leave the road open.
     assert ways_open({"motor_vehicle:conditional": "no @ (learner)"}) == "FR"
     assert ways_open({"access:lanes:forward:conditional": "(no|yes) @ (Mo-Fr 07:30-09:30)"}) == "FR"
+    assert ways_open({"vehicle:lanes:forward:conditional": "no @ (Mo-Sa 07:00-10:00)"}) == "R"   # perhaps its only lane
     # Two points in one place (part of the A350), and a very low limit.
     assert ways_open({}, (a, (4, 51.5, -0.1000001), b)) == "FR"
     assert ways_open({"maxspeed": "3 mph"}) == "FR"
