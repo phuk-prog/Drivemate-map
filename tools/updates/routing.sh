@@ -4,8 +4,11 @@
 set -euo pipefail
 uk=$1 day=$2 out=${3:?}
 here=$(cd "$(dirname "$0")/../.." && pwd)
-release=routing-${day//-/}
 mkdir -p "$out/old" "$out/new" "$out/publish"
+edition=$(python3 "$here/tools/updates/publish.py" edition "$day")   # the day, or 2026-12-24-2 for a second one
+number=${edition:10}
+release=routing-${day//-/}$number
+echo "$release" > "$out/release"
 delta=$TOOLS/dm_data_delta
 
 echo "::group::The files phones have now"
@@ -66,4 +69,4 @@ for f in uk.dmcore uk.dmcore.ways; do
   ls -l "$out/publish/$f.delta"
 done
 echo "::endgroup::"
-python3 "$here/tools/updates/publish.py" make-routing "$release" "$day" "$out/old" "$out/new" "$out/publish"
+python3 "$here/tools/updates/publish.py" make-routing "$release" "$edition" "$out/old" "$out/new" "$out/publish"

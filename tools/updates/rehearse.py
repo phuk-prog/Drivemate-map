@@ -26,8 +26,12 @@ def parts(folder):
     assert publish.chain(steps, "id", "b", "15") == []
     publish.current = lambda kind: {"date": "2026-12-17", "version": "20261217"}
     assert publish.due("routing", datetime.date(2026, 12, 23)) and not publish.due("packs", datetime.date(2026, 12, 22))
+    # A mended map is worth a second edition on the same day, with a name phones have not seen.
+    assert publish.edition("2026-12-17") == "2026-12-17-2" and publish.edition("2026-12-18") == "2026-12-18"
+    publish.current = lambda kind: {"date": "2026-12-17-2"}
+    assert publish.edition("2026-12-17") == "2026-12-17-3" and publish.due("routing", datetime.date(2026, 12, 23))
     publish.current = lambda kind: None
-    assert publish.due("routing")
+    assert publish.due("routing") and publish.edition("2026-12-17") == "2026-12-17"
 
     # "No U-turn" at the gap in a dual carriageway drawn with a curve (Terminal Road North, Manchester Airport, as mapped
     # in December 2026) is kept; the same words on a road that simply goes on are not a ban.

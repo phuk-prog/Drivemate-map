@@ -66,7 +66,16 @@ def day_of(kind, listing):
     if listing is None:
         return None
     text = listing["date"] if kind == "routing" else listing["version"]
-    return datetime.date.fromisoformat(text)
+    return datetime.date.fromisoformat(text[:10])   # "2026-12-24-2" is the second edition of that day
+
+
+def edition(day, listing=None):
+    """What to call a build of the map of `day`: the day, or "2026-12-24-2" when that day's map is published already.
+    Phones fetch a map whose name is not the one they have."""
+    listing = listing or current("routing")
+    if listing is None or listing["date"][:10] != day:
+        return day
+    return f"{day}-{int(listing['date'][11:] or 1) + 1}"
 
 
 def due(kind, today=None):
@@ -244,6 +253,8 @@ def main(argv):
     what, args = argv[0], argv[1:]
     if what == "due":
         print("yes" if due(args[0]) else "no")
+    elif what == "edition":
+        print(edition(args[0]))
     elif what == "list-packs":
         for r in regions(args[0]):
             print(r["id"], ",".join(map(str, r["bbox"])))
