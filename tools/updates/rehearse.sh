@@ -38,6 +38,8 @@ for week in old new; do
   python3 "$here/tools/updates/summary.py" make "$out/$week-roads.osm.pbf" "$out/$week-build.txt" "$out/$week-summary.json"
 done
 
+grep -aq mini_roundabout "$out/new/uk.dmcore.ways" || { echo "Mini-roundabouts have been left out"; exit 1; }
+
 echo "== the small updates lead to the same files, and routes are right"
 for f in uk.dmcore uk.dmcore.ways; do
   "$TOOLS/dm_data_delta" make "$out/old/$f" "$out/new/$f" "$out/publish/$f.delta"

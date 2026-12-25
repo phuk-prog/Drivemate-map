@@ -10,3 +10,5 @@ format needs a change there too.
 
 Copied unchanged from phuk-prog/drivemate-improvements at d022c32 on 25 Dec 2026. The Java files named in the comments,
 and the old hand-run comparison with release 5, are still there. Change the builder here only.
+
+Since then: mini-roundabouts are kept (15,600 in the UK had been left out).

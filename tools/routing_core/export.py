@@ -259,7 +259,7 @@ def main(pbf, map_repo, out, extras=None):
             if n.tags.get("place") in roads.PLACES and n.tags.get("name"):
                 places.append([roads.road_name(n.tags["name"]), round(n.location.lat * 1e6),
                                round(n.location.lon * 1e6), n.tags["place"]])
-            if n.tags.get("highway") in ("traffic_signals", "crossing", "speed_camera") or "traffic_calming" in n.tags:
+            if n.tags.get("highway") in ("traffic_signals", "crossing", "speed_camera", "mini_roundabout") or "traffic_calming" in n.tags:
                 roadside[n.id] = {k: n.tags.get(k) for k in ROADSIDE_KEYS if k in n.tags}
             barrier = n.tags.get("barrier")
             if barrier and snow_gate(n.tags):
