@@ -406,6 +406,10 @@ def main(pbf, map_repo, out, extras=None):
         vias = [m for m in members if m[0] == "via"]
         if not froms or not (tos or vias):
             return
+        # Read as the builder reads it.
+        kind = tags.get("restriction:motorcar") or tags.get("restriction:motor_vehicle") or tags.get("restriction")
+        if not tos and kind not in others and kind not in ("no_left_turn", "no_right_turn", "no_straight_on", "no_u_turn"):
+            return   # it does not say where to, and its name does not either
         if not tos and tags.get("restriction") in others and [m[1] for m in vias] == ["n"]:
             for kind in others[tags["restriction"]]:
                 for f in froms:
@@ -420,8 +424,10 @@ def main(pbf, map_repo, out, extras=None):
                     shared = ends.get(f[2], set()) & ends.get(t[2], set())
                     if not shared:
                         continue   # the roads do not meet: there is no turn to ban
-                    if len(shared) == 1:
-                        via = [("via", "n", next(iter(shared)))]
+                    # Where they meet more than once it does not say at which: it holds at each.
+                    for node in sorted(shared):
+                        yield tags, [f, t, ("via", "n", node)]
+                    continue
                 yield tags, [m for m in (f, t) if m] + via
 
     rings, road_numbers = {}, {}   # roundabouts (1), slip roads (2) and road numbers, for the rules about turning round
