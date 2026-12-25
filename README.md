@@ -1,7 +1,7 @@
 # DriveMate map data
 
 OpenStreetMap-derived map datasets and production build/packaging tools for
-[Drivemate-build](https://github.com/phuk-prog/Drivemate-build).
+the DriveMate app ([drivemate-app](https://github.com/phuk-prog/drivemate-app)).
 
 Map data remains under its applicable ODbL/DbCL terms. Original tooling is
 proprietary and source-visible; see [LICENSE.md](LICENSE.md). Public access
@@ -10,12 +10,13 @@ does not clear source-data, attribution or redistribution obligations.
 ## Automation and audit status
 
 The owner requested removal of the old audit/test suites and EVERY existing
-workflow from this repository and Drivemate-build. No replacement workflow
+workflow from this repository and the Drivemate-build repository (not
+accessible from the current DriveMate repository set). No replacement workflow
 has been added. Automated source refresh, map builds, publishing and old
 test jobs are no longer configured by the current workflow tree.
 
-The new [remote audit plan](https://github.com/phuk-prog/Drivemate-build/blob/main/docs/audits/remote-v1/PLAN.md)
-is preparation only. Tests, builds and workflows are allowed now; Stage 1 of
+The new remote audit plan (docs/audits/remote-v1/PLAN.md) is not in any
+repository this session can access. It is preparation only. Tests, builds and workflows are allowed now; Stage 1 of
 the plan may begin.
 
 See [cleanup record](docs/audits/remote-v1/CLEANUP.md).
@@ -26,7 +27,7 @@ no acceptance credit for the new audit.
 
 - This repository: map datasets, compilers, packaging, source retrieval,
   catalog/checksum/signature validation and service implementation.
-- Drivemate-build: Android app source, build tooling and the new audit plan.
+- drivemate-app: Android app source and build tooling.
 - No Android APK signing is performed here. Map catalog signatures authenticate
   map data and do not sign an APK.
 - Display tiles, routing graphs and intelligence packs are distinct products.
