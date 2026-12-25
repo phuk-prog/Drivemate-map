@@ -59,5 +59,5 @@ No historical pass is carried forward.
 
 ## Next action
 
-Stage 1 may begin now, as the owner has allowed runs. Begin Stage 1 in
-[the new plan](https://github.com/phuk-prog/Drivemate-build/blob/main/docs/audits/remote-v1/PLAN.md). Preparation readiness is not product acceptance.
+Stage 1 may begin now, as the owner has allowed runs. The new plan is not in
+any repository this session can access, so Stage 1 cannot begin from here. Preparation readiness is not product acceptance.
