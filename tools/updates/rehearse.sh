@@ -11,6 +11,17 @@ python3 "$here/tools/updates/rehearse.py" parts "$here/tools/updates"
 
 echo "== two weeks of Wells"
 python3 "$here/tools/updates/rehearse.py" weeks "$here/osm/wells-somerset-2026-11-18.osm" "$out"
+
+echo "== Geofabrik is down and our newest copy is missing"
+python3 "$here/tools/updates/rehearse.py" backup "$out"
+day=$(UK_URL=file:///missing COPY_URL=file:///missing OLDER_URL="file://$out/sites/older" PLANET_URL="file://$out/sites/day" \
+  LEAST_BYTES=1000 RETRIES=0 COPY_RETRIES=0 RETRY_DELAY=0 bash "$here/tools/updates/fetch_uk.sh" "$out/backup.osm.pbf" | tail -1)
+[ "$day" = "$(date -u -d yesterday +%F)" ] || { echo "The backup map is from '$day'"; exit 1; }
+osmium cat "$out/backup.osm.pbf" -f opl | grep 'Backup%20%Road' > /dev/null   # not -q: it stops reading early, which fails the pipe
+if UK_URL=file:///missing COPY_URL=file:///missing OLDER_URL=file:///missing RETRIES=0 COPY_RETRIES=0 RETRY_DELAY=0 \
+  bash "$here/tools/updates/fetch_uk.sh" "$out/none.osm.pbf"; then echo "No map at all went unnoticed"; exit 1; fi
+
+echo "== build both weeks"
 g++ -std=c++17 -O2 "$BUILDER/tools/routing_core/build_core.cpp" -lsqlite3 -o "$out/build_core"
 mkdir -p "$out/old" "$out/new" "$out/publish"
 for week in old new; do
