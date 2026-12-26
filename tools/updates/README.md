@@ -35,5 +35,6 @@ week in December 2026: North West England 0.7 MB instead of 245 MB.
 | GitHub switches the schedule off after 60 quiet days | the job switches itself on again each night |
 | This job is deleted or stops without a word | `map-watch.yml` in drivemate-app looks from outside every day and raises an issue there |
 | Mistakes that were always in the map | `find_errors.py` lists likely ones every week in one issue. A person checks each before it is changed in OpenStreetMap |
+| Lane arrows that are wrong or missing | `lane_suspects.py` (in drivemate-app, `tools/roadside`) lists them, most important first: `lane-review.tsv`, and `lane-review.html` to answer on. Phones do not read the list. Only what a person has answered, with a source and a day, goes into `uk-lanes-reviewed.tsv` in the app (`docs/LANE_REVIEW.md` there) |
 
 Map data (c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright.
