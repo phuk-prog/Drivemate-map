@@ -10,8 +10,8 @@ from the current DriveMate repository set.
 See README.md and docs/audits/remote-v1/CLEANUP.md for repository boundaries
 and cleanup scope. No copy of the plan is known; do not rely on it.
 
-`.github/workflows/map-updates.yml` rebuilds and publishes the maps weekly
-(owner's request, 23 Dec 2026). See tools/updates/README.md.
+`.github/workflows/map-updates.yml` rebuilds and publishes the maps on
+Mondays, Wednesdays and Fridays (owner's request, 26 Dec 2026). See tools/updates/README.md.
 
 Keep source-data integrity checks, licences and attribution intact.
 Routing/intelligence candidates are not automatically road-validated.

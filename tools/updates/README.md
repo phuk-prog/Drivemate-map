@@ -1,7 +1,7 @@
-# Weekly map updates
+# Map updates, three times a week
 
-`.github/workflows/map-updates.yml` runs every night and does nothing unless the published maps are six days old or
-more. So a night when a download site is down costs one day, not a week. It has two parts that do not wait for each other:
+`.github/workflows/map-updates.yml` runs every night, and builds on Mondays, Wednesdays and Fridays (`BUILD_DAYS` in
+`publish.py`). When that fails it tries again the next night. It has two parts that do not wait for each other:
 
 | Part | Makes | Published as |
 |---|---|---|
@@ -19,7 +19,7 @@ week in December 2026: North West England 0.7 MB instead of 245 MB.
 - `fetch_uk.sh`: the newest UK map from Geofabrik, checked against its MD5.
 - `routing.sh`, `packs.sh`: build, make the deltas, apply each one and compare, and run the checks.
 - The regions hold only what the app draws (`dm_data_delta slim`, in drivemate-app's `engine/src/map/slim.cpp`). Something new
-  drawn from a layer that is left out there needs that file changed first; the next weekly build then has it.
+  drawn from a layer that is left out there needs that file changed first; the next build then has it.
 - `publish.py`: uploads, then switches the "latest" list last. If anything fails before that, phones see nothing.
 - Built with the engine in `phuk-prog/drivemate-app` and the routing builder in `tools/routing_core`.
 - Whole files are kept for the newest two releases made here; the deltas stay. Older releases are not touched.
@@ -34,7 +34,7 @@ week in December 2026: North West England 0.7 MB instead of 245 MB.
 | A change to these scripts, the app or the builder breaks the job | `checks.yml` rehearses the whole job on Wells for every pull request and every Wednesday |
 | GitHub switches the schedule off after 60 quiet days | the job switches itself on again each night |
 | This job is deleted or stops without a word | `map-watch.yml` in drivemate-app looks from outside every day and raises an issue there |
-| Mistakes that were always in the map | `find_errors.py` lists likely ones every week in one issue. A person checks each before it is changed in OpenStreetMap |
+| Mistakes that were always in the map | `find_errors.py` lists likely ones at each build in one issue. A person checks each before it is changed in OpenStreetMap |
 | Lane arrows that are wrong or missing | `lane_suspects.py` (in drivemate-app, `tools/roadside`) lists them, most important first: `lane-review.tsv`, and `lane-review.html` to answer on. Phones do not read the list. Only what a person has answered, with a source and a day, goes into `uk-lanes-reviewed.tsv` in the app (`docs/LANE_REVIEW.md` there) |
 
 Map data (c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright.

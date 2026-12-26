@@ -1,6 +1,6 @@
 name: Map updates
 
-# Every night, but only when the published maps are six days old (tools/updates/README.md).
+# Looks every night, builds on Mondays, Wednesdays and Fridays (tools/updates/README.md).
 on:
   schedule:
     - cron: '23 1 * * *'
