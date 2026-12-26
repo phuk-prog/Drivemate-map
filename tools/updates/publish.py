@@ -26,6 +26,7 @@ LISTS = {"routing": ("routing-latest", "routing.json"), "packs": ("map-packs-lat
 CREDIT = "(c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright"
 CHUNK = 100 * 1024 * 1024
 WEEKS = 10           # how many small updates in a row a phone can catch up with
+OPTIONAL = ("uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh")
 KEEP = 2             # releases that keep their whole files
 MADE_BY = "Made by map-updates.yml."
 
@@ -143,11 +144,13 @@ def make_routing(release, day, old, new, out, listing=None):
             fresh = step("name", f["name"], sha256(old / f["name"]), f["sha256"], release, delta)
             steps += (chain(listing["steps"], "name", f["name"], fresh["from"]) + [fresh])[-WEEKS:]
     result = {"format": 1, "date": day, "base": f"{URL}{release}/", "attribution": CREDIT, "files": files,
+              # Files that an app from before them does not know, so it never fetches them. The map works without them.
+              "optional": [pack(out, n, new / n) for n in OPTIONAL if (new / n).exists()],
               "order": pack(out, "uk.dmcore.order", new / "uk.dmcore.order"), "steps": steps}
     if (out / "summary.json").exists():
         result["summary"] = "summary.json"
     (out / "routing.json").write_text(json.dumps(result, indent=1, sort_keys=True) + "\n")
-    print("whole:", sum(p["bytes"] for f in files for p in f["parts"]), "bytes; from last week:",
+    print("whole:", sum(p["bytes"] for f in files + result["optional"] for p in f["parts"]), "bytes; from last week:",
           sum(s["bytes"] for s in steps if s["url"].startswith(result["base"])))
 
 

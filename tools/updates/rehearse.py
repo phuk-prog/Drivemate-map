@@ -4,6 +4,7 @@
 rehearse.py parts UPDATES_DIR      publish.py, summary.py and alarm.py on made-up lists
 rehearse.py weeks WELLS.osm OUT    old.osm.pbf, and new.osm.pbf with a week's worth of changes and one planted mistake
 rehearse.py backup OUT             made-up download sites in OUT/sites, for the day Geofabrik is down
+rehearse.py timed OUT              the street with school hours is in uk-timed.tsv, and in uk.dmcore no more
 rehearse.py after OUT              the planted mistake was found, and the lists for phones can be made
 """
 import datetime
@@ -15,6 +16,9 @@ from pathlib import Path
 
 def parts(folder):
     road_rules(Path(folder).resolve().parent)
+    road_times()
+    on_foot()
+    how_high()
     sys.path.insert(0, folder)
     import alarm
     import publish
@@ -152,6 +156,89 @@ def road_rules(tools):
         assert export.without_ended("no @ " + still, today), still
 
 
+def road_times():
+    """How the times on signs are read. What is not understood must stay shut: None."""
+    import build_uk_roads
+    import timed_roads as t
+    assert t.spans("(Mo-Fr 08:15-09:15,14:45-15:45)") == ["31;495-555", "31;885-945"]
+    assert t.spans("Mo-Fr 08:00-09:30; SH off") == ["31;480-570"]          # nobody can say when the holidays are
+    assert t.spans("Mo-Fr 07:00-19:00; PH off") == ["287;420-1140"]
+    assert t.spans("Mo-Fr,PH 08:15-09:00, 14:30-15:30") == ["159;495-540", "159;870-930"]
+    assert t.spans("Mo-Fr 08:00-09:00, Sa 10:00-12:00") == ["31;480-540", "32;600-720"]
+    assert t.spans("10:00-18:00") == ["127;600-1080"] and t.spans("Su") == ["64;0-1440"] and t.spans("Mon-Sat 08:00-18:00") == ["63;480-1080"]
+    assert t.spans("Sa-Mo 20:00-04:00") == ["97;1200-240"]
+    assert t.spans("Mar 20-Oct 31 10:00-18:00") == ["127;600-1080;0320-1031"] and t.spans("Apr-Sep") == ["127;0-1440;0401-0931"]
+    for odd in ("sunset-sunrise", "2:40-3:50 pm", "delivery", "2026 Sep 07-Dec 24", "Mo-Fr 08:00-25:00", "Mo[1] 08:00-09:00", "easter -1 day-Oct 31 Sa,Su,PH",
+                "Mo-Fr 08:00-09:00 week 1-10", "SH Mo-Fr 08:00-09:00", "Mo-Fr 09:00-09:00", "", "school hours", "Mo-Fr 08:00+"):
+        assert t.spans(odd) is None, odd
+
+    def of(value, base=True, key="motor_vehicle:conditional"):
+        return t.hours_of({key: value}, build_uk_roads.concerns_cars, base)
+
+    assert of("no @ (Mo-Fr 08:15-09:15)") == (["31;495-555"], [], False)
+    assert of("destination@(Mo-Fr 08:15-09:15)") == (["31;495-555"], [], True)
+    assert of("no @ (Mo-Fr 07:00-10:00;15:00-19:00); yes @ permit") == (["127;900-1140", "31;420-600"], [], False)   # a new part is every day again
+    assert of("no @ (Mo-Th 10:00-16:00 AND disabled)") == (["15;600-960"], [], False)   # shut for all, the safe side
+    assert of("yes @ (18:00-10:00)", base=False) == ([], ["127;1080-600"], False)
+    for shut in ("yes @ (delivery AND 17:00-10:00)", "delivery @ (18:00-11:00)", "yes @ permit"):
+        assert of(shut, base=False) is None, shut
+    for odd in ("no @ (sunset-sunrise)", "Mon-Fri 9am to 4pm", "no @ (Mo-Fr 08:15-09:15); no @ (school days)", "maybe @ (Mo-Fr 08:15-09:15)"):
+        assert of(odd) is None, odd
+    assert of("(no|yes) @ (Mo-Fr 07:30-09:30)", key="access:lanes:conditional") is None
+
+
+def on_foot():
+    """Where one may walk. In doubt, not."""
+    import walk_paths as w
+    for yes in ({"highway": "footway"}, {"highway": "steps"}, {"highway": "path"}, {"highway": "footway", "access": "private", "foot": "yes"},
+                {"highway": "track", "designation": "public_footpath"}, {"highway": "cycleway", "bicycle": "designated"}, {"highway": "bridleway", "foot": "designated"}):
+        assert w.may_walk(yes), yes
+    for no in ({"highway": "footway", "access": "private"}, {"highway": "path", "foot": "no"}, {"highway": "track"}, {"highway": "footway", "access": "customers"},
+               {"highway": "cycleway", "foot": "no"}, {"highway": "footway", "foot:conditional": "yes @ (06:00-20:00)"}, {"highway": "footway", "foot": "private"}):
+        assert not w.may_walk(no), no
+    for no in ({"highway": "motorway"}, {"highway": "motorway_link"}, {"highway": "trunk", "motorroad": "yes"}, {"highway": "primary", "foot": "no"},
+               {"highway": "trunk", "maxspeed": "70 mph"}, {"highway": "primary", "tunnel": "yes", "maxspeed": "30 mph"}, {"highway": "trunk"}):
+        assert w.not_on_foot(no), no
+    for yes in ({"highway": "residential"}, {"highway": "primary", "maxspeed": "30 mph"}, {"highway": "trunk", "maxspeed": "50 mph", "sidewalk": "left"}, {"highway": "unclassified"}):
+        assert not w.not_on_foot(yes), yes
+    line = [(0, 0), (1, 10), (0, 20), (30, 20)]
+    assert w.simplified(line) == [(0, 0), (0, 20), (30, 20)]
+    assert w.place(51.5000044) == 5150000 and w.place(51.5000051) == 5150001 and w.place(-1.0000025) == -100000 and w.place(-1.0000065) == -100001
+
+
+def how_high():
+    import building_heights as b
+    assert b.height_of({"height": "12.5 m"}) == (12.5, "height") and b.height_of({"building:levels": "3", "roof:levels": "1"}) == (10.5, "storeys")
+    assert round(b.height_of({"height": "39'4\""})[0], 1) == 12.0
+    # Nothing said, or something impossible: nothing is made up.
+    for odd in ({}, {"height": "tall"}, {"height": "900"}, {"building:levels": "0"}, {"building:levels": "2-3"}, {"height": "1"}):
+        assert b.height_of(odd) is None, odd
+    assert [b.code(h) for h in (9, 100, 104, 310)] == [18, 200, 201, 252]
+    ring = [(0.2, 0.2), (1.8, 0.2), (1.8, 0.8), (0.2, 0.8)]
+    for x in (0, 1):
+        p = b.inside([ring], x, 0, x + 1, 1)
+        assert x < p[0] < x + 1 and 0.2 < p[1] < 0.8, "a building across two squares has a point in both"
+    assert b.inside([ring], 2, 0, 3, 1) is None
+
+
+def timed(out):
+    out = Path(out)
+    way = (out / "school.txt").read_text()
+    before, now = ((out / week / "uk-timed.tsv").read_text().splitlines() for week in ("old", "new"))
+    assert not any(l.startswith(f"P\t{way}\t") for l in before), "it had no times last week"
+    found = [l.split("\t") for l in now if l.startswith(f"P\t{way}\t")]
+    assert found and all(f[7] == "31;495-555+31;885-945" for f in found), found
+    ways = lambda week: {int.from_bytes(raw[i:i + 8], "little") for raw, i in core_ways(out / week / "uk.dmcore")}
+    assert int(way) in ways("old") and int(way) not in ways("new"), "an older app must not see a road that is shut at times"
+
+
+def core_ways(path):
+    raw = path.read_bytes()
+    segments, points, count = (int.from_bytes(raw[8 + 4 * k:12 + 4 * k], "little") for k in range(3))
+    at = 56 + (segments + 1) * 20 + points * 12
+    return [(raw, at + 8 * k) for k in range(count)]
+
+
 def weeks(source, out):
     import osmium
     out = Path(out)
@@ -162,21 +249,34 @@ def weeks(source, out):
         elif o.is_way() and o.tags.get("highway") == "residential" and o.tags.get("name"):
             ways[o.id] = [n.ref for n in o.nodes]
     slowed, spoiled, renamed = sorted(ways)[:3]
+    school = max(ways, key=lambda w: len(ways[w]))   # gets a sign: no cars in school hours
+    # The extract has roads only: a footpath from street to street.
+    path = osmium.osm.mutable.Way(id=9_000_000_001, version=1, nodes=[ways[slowed][0], ways[school][len(ways[school]) // 2]], tags={"highway": "footway"})
+    house = osmium.osm.mutable.Way(id=9_000_000_002, version=1, nodes=[ways[slowed][0], ways[school][0], ways[renamed][0], ways[slowed][0]],
+                                   tags={"building": "yes", "building:levels": "3"})
     camera = ways[slowed][1]   # Wells has none mapped, and the camera step rightly refuses an empty map
     for name in ("old", "new"):
         target = out / f"{name}.osm.pbf"
         target.unlink(missing_ok=True)
         with osmium.SimpleWriter(str(target)) as w:
+            planted = [path, house]
             for o in osmium.FileProcessor(source):
+                if o.is_relation():
+                    while planted:
+                        w.add(planted.pop(0))
                 if o.is_node() and o.id == camera:
                     w.add(o.replace(tags={"highway": "speed_camera"}))
-                elif name == "new" and o.is_way() and o.id in (slowed, spoiled, renamed):
+                elif name == "new" and o.is_way() and o.id in (slowed, spoiled, renamed, school):
                     tags = dict(o.tags)
-                    tags.update({slowed: {"maxspeed": "20 mph"}, spoiled: {"maxspeed": "45"}, renamed: {"name": "Rehearsal Road"}}[o.id])
+                    tags.update({slowed: {"maxspeed": "20 mph"}, spoiled: {"maxspeed": "45"}, renamed: {"name": "Rehearsal Road"},
+                                 school: {"motor_vehicle:conditional": "no @ (Mo-Fr 08:15-09:15,14:45-15:45)"}}[o.id])
                     w.add(o.replace(tags=tags))
                 else:
                     w.add(o)
+            for o in planted:
+                w.add(o)
     (out / "planted.txt").write_text(str(spoiled))
+    (out / "school.txt").write_text(str(school))
 
 
 def backup(out):
@@ -222,8 +322,14 @@ def after(out):
     publish.make_routing("routing-20260101", "2026-01-01", out / "old", out / "new", out / "publish", {"steps": []})
     made = json.loads((out / "publish" / "routing.json").read_text())
     assert [f["name"] for f in made["files"]] == ["uk.dmcore", "uk.dmcore.ways", "uk-cameras.tsv", "uk-lanes.tsv"]
+    # What older apps do not know is not where they would fetch it.
+    raw = (out / "new" / "uk-walk.dmwalk").read_bytes()
+    assert raw[:8] == b"DMWALK01" and int.from_bytes(raw[12:16], "little") > 0 and int.from_bytes(raw[24:28], "little") >= 2, "the footpath is missing"
+    raw = (out / "new" / "uk-heights.dmhigh").read_bytes()
+    assert raw[:8] == b"DMHIGH01" and raw[-4] == 18, "the building of three storeys is missing"   # 9 m
+    assert [f["name"] for f in made["optional"]] == ["uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh"]
     assert [s["name"] for s in made["steps"]] == ["uk.dmcore", "uk.dmcore.ways"] and made["summary"] == "summary.json"
 
 
 if __name__ == "__main__":
-    {"parts": parts, "weeks": weeks, "backup": backup, "after": after}[sys.argv[1]](*sys.argv[2:])
+    {"parts": parts, "weeks": weeks, "backup": backup, "timed": timed, "after": after}[sys.argv[1]](*sys.argv[2:])

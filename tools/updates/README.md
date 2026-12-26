@@ -8,12 +8,18 @@ more. So a night when a download site is down costs one day, not a week. It has 
 | Routing | roads and turns (`uk.dmcore`), names, limits and lanes (`uk.dmcore.ways`), cameras, two-way lanes | `routing-YYYYMMDD`, and `routing-latest/routing.json` says which is newest |
 | Pictures | the detailed regions (`*.pmtiles`) | `map-packs-YYYYMMDD`, and `map-packs-latest/map-packs.json` |
 
+`uk-timed.tsv` (roads shut only at set times) is under "optional" in `routing.json`, not among the "files": apps from
+before it never fetch it, and for them those roads stay shut. `uk-walk.dmwalk` (footpaths) and `uk-heights.dmhigh` (heights of
+buildings) are there as well.
+
 **The phone gets only what changed.** Each release has a small `.delta` from the one before, and the lists hold the last
 ten weeks of them. The app puts the new file together from the one it has and checks it against the SHA-256 here. One
 week in December 2026: North West England 0.7 MB instead of 245 MB.
 
 - `fetch_uk.sh`: the newest UK map from Geofabrik, checked against its MD5.
 - `routing.sh`, `packs.sh`: build, make the deltas, apply each one and compare, and run the checks.
+- The regions hold only what the app draws (`dm_data_delta slim`, in drivemate-app's `engine/src/map/slim.cpp`). Something new
+  drawn from a layer that is left out there needs that file changed first; the next weekly build then has it.
 - `publish.py`: uploads, then switches the "latest" list last. If anything fails before that, phones see nothing.
 - Built with the engine in `phuk-prog/drivemate-app` and the routing builder in `tools/routing_core`.
 - Whole files are kept for the newest two releases made here; the deltas stay. Older releases are not touched.
