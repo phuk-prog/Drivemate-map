@@ -40,10 +40,23 @@ if [ -f "$out/old/summary.json" ]; then
 fi
 rm -f "$out/held-back.txt"
 python3 "$here/tools/updates/find_errors.py" "$out/roads.osm.pbf" "$out/publish/map-errors.tsv" "$out/map-errors.md"
+# Lane arrows for a person to check, and a page to answer on. The list is not one of the files phones read.
+# A list that fails does not hold the maps back.
+lanes=$APP/tools/roadside reviewed=$APP/app/src/main/assets/roadside/uk-lanes-reviewed.tsv
+if [ -f "$lanes/lane_suspects.py" ]; then
+  # Only what a person has checked goes any further.
+  python3 "$lanes/lane_review.py" check || { echo "::warning::uk-lanes-reviewed.tsv is not in order: left out"; reviewed=; }
+  { python3 "$lanes/lane_suspects.py" "$out/roads.osm.pbf" "$out/publish/lane-review.tsv" --holdout "$out/publish/lane-holdout.tsv" --summary "$out/map-errors.md" \
+      --unchecked "$APP/app/src/main/assets/roadside/uk-lanes-checked.tsv" ${reviewed:+--seen "$reviewed"} --seen "$lanes/lanes-rejected.tsv" &&
+    python3 "$lanes/lane_review.py" page "$out/publish/lane-review.tsv" "$out/publish/lane-review.html" &&
+    python3 "$lanes/lane_review.py" page "$out/publish/lane-holdout.tsv" "$out/publish/lane-holdout.html"
+  } || echo "::warning::No list of lanes to check this week"
+fi
 echo "::endgroup::"
 
 echo "::group::Checks"
 side=$out/new/uk-cameras.tsv,$out/new/uk-lanes.tsv,$APP/app/src/main/assets/roadside/uk-lanes-checked.tsv
+[ ! -s "$reviewed" ] || side+=,$reviewed
 new=("$out/new/uk.dmcore" "$out/new/uk.dmcore.ways")
 # Fewer than nine in ten of the app's own cameras or lanes means something was not read, not that they were taken away.
 for f in uk-cameras.tsv uk-lanes.tsv; do

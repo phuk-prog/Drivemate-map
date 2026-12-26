@@ -53,5 +53,12 @@ grep -q 'mismatches 0' "$out/check.txt"
 echo "== an ordinary week passes; a lost road does not"
 python3 "$here/tools/updates/summary.py" compare "$out/old-summary.json" "$out/new-summary.json"
 python3 "$here/tools/updates/find_errors.py" "$out/new-roads.osm.pbf" "$out/errors.tsv" "$out/errors.md"
+if [ -f "$APP/tools/roadside/lane_suspects.py" ]; then
+  python3 "$APP/tools/roadside/lane_review.py" check
+  python3 "$APP/tools/roadside/lane_suspects.py" "$out/new-roads.osm.pbf" "$out/lane-review.tsv" --holdout "$out/lane-holdout.tsv" --summary "$out/errors.md" \
+    --seen "$APP/app/src/main/assets/roadside/uk-lanes-reviewed.tsv"
+  python3 "$APP/tools/roadside/lane_review.py" page "$out/lane-review.tsv" "$out/lane-review.html"
+  grep -q '^# NOT CHECKED' "$out/lane-review.tsv" || { echo "The list of lanes does not say it is unchecked"; exit 1; }
+fi
 python3 "$here/tools/updates/rehearse.py" after "$out"
 echo "Rehearsal passed."
