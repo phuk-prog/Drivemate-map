@@ -38,3 +38,13 @@ week in December 2026: North West England 0.7 MB instead of 245 MB.
 | Lane arrows that are wrong or missing | `lane_suspects.py` (in drivemate-app, `tools/roadside`) lists them, most important first: `lane-review.tsv`, and `lane-review.html` to answer on. Phones do not read the list. Only what a person has answered, with a source and a day, goes into `uk-lanes-reviewed.tsv` in the app (`docs/LANE_REVIEW.md` there) |
 
 Map data (c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright.
+
+## Signed lists
+
+`publish.py upload` puts a signature (ECDSA P-256, `<list>.sig`) beside `routing.json` and `map-packs.json` when the Actions secret
+`MAP_CATALOG_KEY` holds the private half of `tools/map-catalog-public.pem`. The app has the public half (`ListTrust.kt`). Without the
+secret the lists go out unsigned, as before, and the app takes them.
+
+**Once a phone has seen a signed list it takes no unsigned one.** So after the secret is set it has to stay set. To change the key, first
+give every phone an app that has the new public key. A new pair: `tools/map_catalog.py keygen --out DIR`, somewhere private; the
+private half goes into the secret and nowhere else.
