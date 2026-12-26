@@ -9,7 +9,7 @@ more. So a night when a download site is down costs one day, not a week. It has 
 | Pictures | the detailed regions (`*.pmtiles`) | `map-packs-YYYYMMDD`, and `map-packs-latest/map-packs.json` |
 
 `uk-timed.tsv` (roads shut only at set times) is under "optional" in `routing.json`, not among the "files": apps from
-before it never fetch it, and for them those roads stay shut.
+before it never fetch it, and for them those roads stay shut. `uk-walk.dmwalk` (footpaths) is there as well.
 
 **The phone gets only what changed.** Each release has a small `.delta` from the one before, and the lists hold the last
 ten weeks of them. The app puts the new file together from the one it has and checks it against the SHA-256 here. One

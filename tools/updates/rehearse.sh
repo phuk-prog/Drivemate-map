@@ -31,6 +31,7 @@ for week in old new; do
   python3 "$APP/tools/roadside/extract.py" "$out/$week.osm.pbf" "$out/$week-cameras.tsv"
   python3 "$here/tools/routing_core/export.py" "$out/$week-roads.osm.pbf" "$here" "$out/$week.sqlite" "$out/$week-extras.osm.pbf"
   python3 "$here/tools/routing_core/timed_roads.py" "$out/$week-roads.osm.pbf" "$here" "$out/$week.sqlite" "$out/$week/uk-timed.tsv"
+  python3 "$here/tools/routing_core/walk_paths.py" "$out/$week.osm.pbf" "$out/$week-roads.osm.pbf" "$here" "$out/$week/uk-walk.dmwalk"
   follow=()
   [ "$week" = new ] && follow=(--follow "$out/old/uk.dmcore" "$out/old/uk.dmcore.order")
   "$out/build_core" "$out/$week.sqlite" "$out/$week/uk.dmcore" --order "$out/$week/uk.dmcore.order" "${follow[@]}" 2>&1 | tee "$out/$week-build.txt" | tail -2
@@ -54,6 +55,12 @@ grep -q 'mismatches 0' "$out/check.txt"
 echo "== a street shut in school hours is in the file for the apps that know it, and not in the map for those that do not"
 python3 "$here/tools/updates/rehearse.py" timed "$out"
 if [ -x "$TOOLS/dm_timed_eval" ]; then "$TOOLS/dm_timed_eval" "$out/new/uk.dmcore" "$out/new/uk-timed.tsv" "$out/journey.tsv" plain | tee "$out/timed.txt"; fi
+
+echo "== on foot through Wells"
+if [ -x "$TOOLS/dm_walk_eval" ]; then
+  "$TOOLS/dm_walk_eval" "$out/new/uk.dmcore" "$out/new/uk-walk.dmwalk" "$out/new/uk.dmcore.ways" 51.2094 -2.6470 51.2104 -2.6435 | tee "$out/walk.txt"
+  grep -q "You are there\|close by" "$out/walk.txt"
+fi
 
 echo "== an ordinary week passes; a lost road does not"
 python3 "$here/tools/updates/summary.py" compare "$out/old-summary.json" "$out/new-summary.json"

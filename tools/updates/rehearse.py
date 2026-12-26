@@ -17,6 +17,7 @@ from pathlib import Path
 def parts(folder):
     road_rules(Path(folder).resolve().parent)
     road_times()
+    on_foot()
     sys.path.insert(0, folder)
     import alarm
     import publish
@@ -185,6 +186,25 @@ def road_times():
     assert of("(no|yes) @ (Mo-Fr 07:30-09:30)", key="access:lanes:conditional") is None
 
 
+def on_foot():
+    """Where one may walk. In doubt, not."""
+    import walk_paths as w
+    for yes in ({"highway": "footway"}, {"highway": "steps"}, {"highway": "path"}, {"highway": "footway", "access": "private", "foot": "yes"},
+                {"highway": "track", "designation": "public_footpath"}, {"highway": "cycleway", "bicycle": "designated"}, {"highway": "bridleway", "foot": "designated"}):
+        assert w.may_walk(yes), yes
+    for no in ({"highway": "footway", "access": "private"}, {"highway": "path", "foot": "no"}, {"highway": "track"}, {"highway": "footway", "access": "customers"},
+               {"highway": "cycleway", "foot": "no"}, {"highway": "footway", "foot:conditional": "yes @ (06:00-20:00)"}, {"highway": "footway", "foot": "private"}):
+        assert not w.may_walk(no), no
+    for no in ({"highway": "motorway"}, {"highway": "motorway_link"}, {"highway": "trunk", "motorroad": "yes"}, {"highway": "primary", "foot": "no"},
+               {"highway": "trunk", "maxspeed": "70 mph"}, {"highway": "primary", "tunnel": "yes", "maxspeed": "30 mph"}, {"highway": "trunk"}):
+        assert w.not_on_foot(no), no
+    for yes in ({"highway": "residential"}, {"highway": "primary", "maxspeed": "30 mph"}, {"highway": "trunk", "maxspeed": "50 mph", "sidewalk": "left"}, {"highway": "unclassified"}):
+        assert not w.not_on_foot(yes), yes
+    line = [(0, 0), (1, 10), (0, 20), (30, 20)]
+    assert w.simplified(line) == [(0, 0), (0, 20), (30, 20)]
+    assert w.place(51.5000044) == 5150000 and w.place(51.5000051) == 5150001 and w.place(-1.0000025) == -100000 and w.place(-1.0000065) == -100001
+
+
 def timed(out):
     out = Path(out)
     way = (out / "school.txt").read_text()
@@ -277,7 +297,7 @@ def after(out):
     made = json.loads((out / "publish" / "routing.json").read_text())
     assert [f["name"] for f in made["files"]] == ["uk.dmcore", "uk.dmcore.ways", "uk-cameras.tsv", "uk-lanes.tsv"]
     # What older apps do not know is not where they would fetch it.
-    assert [f["name"] for f in made["optional"]] == ["uk-timed.tsv"]
+    assert [f["name"] for f in made["optional"]] == ["uk-timed.tsv", "uk-walk.dmwalk"]
     assert [s["name"] for s in made["steps"]] == ["uk.dmcore", "uk.dmcore.ways"] and made["summary"] == "summary.json"
 
 
