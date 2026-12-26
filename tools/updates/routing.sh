@@ -29,6 +29,10 @@ python3 "$here/tools/routing_core/timed_roads.py" "$out/roads.osm.pbf" "$here" "
 osmium tags-filter "$uk" w/highway=footway,path,pedestrian,steps,cycleway,bridleway,track -o "$out/paths.osm.pbf" --overwrite --no-progress
 python3 "$here/tools/routing_core/walk_paths.py" "$out/paths.osm.pbf" "$out/roads.osm.pbf" "$here" "$out/new/uk-walk.dmwalk"
 rm "$out/paths.osm.pbf"
+# Heights of buildings, where the map has them.
+osmium tags-filter "$uk" a/height a/building:height a/building:levels -o "$out/high.osm.pbf" --overwrite --no-progress
+python3 "$here/tools/routing_core/building_heights.py" "$out/high.osm.pbf" "$out/new/uk-heights.dmhigh"
+rm "$out/high.osm.pbf"
 follow=()
 [ -f "$out/old/uk.dmcore.order" ] && follow=(--follow "$out/old/uk.dmcore" "$out/old/uk.dmcore.order")
 "$out/build_core" "$out/core.sqlite" "$out/new/uk.dmcore" --order "$out/new/uk.dmcore.order" "${follow[@]}" 2>&1 | tee "$out/build.txt"

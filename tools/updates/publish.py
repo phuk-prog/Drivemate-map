@@ -26,7 +26,7 @@ LISTS = {"routing": ("routing-latest", "routing.json"), "packs": ("map-packs-lat
 CREDIT = "(c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright"
 CHUNK = 100 * 1024 * 1024
 WEEKS = 10           # how many small updates in a row a phone can catch up with
-OPTIONAL = ("uk-timed.tsv", "uk-walk.dmwalk")
+OPTIONAL = ("uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh")
 KEEP = 2             # releases that keep their whole files
 MADE_BY = "Made by map-updates.yml."
 

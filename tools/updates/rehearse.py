@@ -18,6 +18,7 @@ def parts(folder):
     road_rules(Path(folder).resolve().parent)
     road_times()
     on_foot()
+    how_high()
     sys.path.insert(0, folder)
     import alarm
     import publish
@@ -205,6 +206,21 @@ def on_foot():
     assert w.place(51.5000044) == 5150000 and w.place(51.5000051) == 5150001 and w.place(-1.0000025) == -100000 and w.place(-1.0000065) == -100001
 
 
+def how_high():
+    import building_heights as b
+    assert b.height_of({"height": "12.5 m"}) == (12.5, "height") and b.height_of({"building:levels": "3", "roof:levels": "1"}) == (10.5, "storeys")
+    assert round(b.height_of({"height": "39'4\""})[0], 1) == 12.0
+    # Nothing said, or something impossible: nothing is made up.
+    for odd in ({}, {"height": "tall"}, {"height": "900"}, {"building:levels": "0"}, {"building:levels": "2-3"}, {"height": "1"}):
+        assert b.height_of(odd) is None, odd
+    assert [b.code(h) for h in (9, 100, 104, 310)] == [18, 200, 201, 252]
+    ring = [(0.2, 0.2), (1.8, 0.2), (1.8, 0.8), (0.2, 0.8)]
+    for x in (0, 1):
+        p = b.inside([ring], x, 0, x + 1, 1)
+        assert x < p[0] < x + 1 and 0.2 < p[1] < 0.8, "a building across two squares has a point in both"
+    assert b.inside([ring], 2, 0, 3, 1) is None
+
+
 def timed(out):
     out = Path(out)
     way = (out / "school.txt").read_text()
@@ -236,12 +252,14 @@ def weeks(source, out):
     school = max(ways, key=lambda w: len(ways[w]))   # gets a sign: no cars in school hours
     # The extract has roads only: a footpath from street to street.
     path = osmium.osm.mutable.Way(id=9_000_000_001, version=1, nodes=[ways[slowed][0], ways[school][len(ways[school]) // 2]], tags={"highway": "footway"})
+    house = osmium.osm.mutable.Way(id=9_000_000_002, version=1, nodes=[ways[slowed][0], ways[school][0], ways[renamed][0], ways[slowed][0]],
+                                   tags={"building": "yes", "building:levels": "3"})
     camera = ways[slowed][1]   # Wells has none mapped, and the camera step rightly refuses an empty map
     for name in ("old", "new"):
         target = out / f"{name}.osm.pbf"
         target.unlink(missing_ok=True)
         with osmium.SimpleWriter(str(target)) as w:
-            planted = [path]
+            planted = [path, house]
             for o in osmium.FileProcessor(source):
                 if o.is_relation():
                     while planted:
@@ -307,7 +325,9 @@ def after(out):
     # What older apps do not know is not where they would fetch it.
     raw = (out / "new" / "uk-walk.dmwalk").read_bytes()
     assert raw[:8] == b"DMWALK01" and int.from_bytes(raw[12:16], "little") > 0 and int.from_bytes(raw[24:28], "little") >= 2, "the footpath is missing"
-    assert [f["name"] for f in made["optional"]] == ["uk-timed.tsv", "uk-walk.dmwalk"]
+    raw = (out / "new" / "uk-heights.dmhigh").read_bytes()
+    assert raw[:8] == b"DMHIGH01" and raw[-4] == 18, "the building of three storeys is missing"   # 9 m
+    assert [f["name"] for f in made["optional"]] == ["uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh"]
     assert [s["name"] for s in made["steps"]] == ["uk.dmcore", "uk.dmcore.ways"] and made["summary"] == "summary.json"
 
 

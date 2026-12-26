@@ -32,6 +32,7 @@ for week in old new; do
   python3 "$here/tools/routing_core/export.py" "$out/$week-roads.osm.pbf" "$here" "$out/$week.sqlite" "$out/$week-extras.osm.pbf"
   python3 "$here/tools/routing_core/timed_roads.py" "$out/$week-roads.osm.pbf" "$here" "$out/$week.sqlite" "$out/$week/uk-timed.tsv"
   python3 "$here/tools/routing_core/walk_paths.py" "$out/$week.osm.pbf" "$out/$week-roads.osm.pbf" "$here" "$out/$week/uk-walk.dmwalk"
+  python3 "$here/tools/routing_core/building_heights.py" "$out/$week.osm.pbf" "$out/$week/uk-heights.dmhigh"
   follow=()
   [ "$week" = new ] && follow=(--follow "$out/old/uk.dmcore" "$out/old/uk.dmcore.order")
   "$out/build_core" "$out/$week.sqlite" "$out/$week/uk.dmcore" --order "$out/$week/uk.dmcore.order" "${follow[@]}" 2>&1 | tee "$out/$week-build.txt" | tail -2
