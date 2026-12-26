@@ -84,6 +84,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DAY: ${{ steps.uk.outputs.day }}
+          MAP_CATALOG_KEY: ${{ secrets.MAP_CATALOG_KEY }}   # signs the list phones read; without it the list goes out unsigned
         run: |
           python3 tools/updates/publish.py upload routing "$(cat work/release)" work/publish
           python3 tools/updates/publish.py keep-source work/uk.osm.pbf "$DAY"
@@ -131,6 +132,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DAY: ${{ steps.uk.outputs.day }}
+          MAP_CATALOG_KEY: ${{ secrets.MAP_CATALOG_KEY }}   # signs the list phones read; without it the list goes out unsigned
         run: python3 tools/updates/publish.py upload packs "map-packs-${DAY//-/}" work/publish
 
   # Tells the owner when something failed, and again when it works. Runs even when the others fail.

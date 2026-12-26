@@ -10,12 +10,15 @@ publish.py make-packs RELEASE DAY REGIONS.json OUT  map-packs.json
 publish.py upload routing|packs RELEASE DIR        the release first, then the list phones read, then old whole files go
 publish.py keep-source UK.osm.pbf DAY              our own copy of the source, for when its site is down
 """
+import base64
 import datetime
 import gzip
 import hashlib
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -25,9 +28,10 @@ URL = f"https://github.com/{REPO}/releases/download/"
 LISTS = {"routing": ("routing-latest", "routing.json"), "packs": ("map-packs-latest", "map-packs.json")}
 CREDIT = "(c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright"
 CHUNK = 100 * 1024 * 1024
+OS_CREDIT = ". Contains OS data (c) Crown copyright and database right"
 STEPS = 30           # how many small updates in a row a phone can catch up with: ten weeks of them
 BUILD_DAYS = (0, 2, 4)   # Monday, Wednesday, Friday
-OPTIONAL = ("uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh")
+OPTIONAL = ("uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh", "uk-chargers.tsv", "uk-doors.tsv", "uk-terrain.dmhill")
 KEEP = 2             # releases that keep their whole files
 MADE_BY = "Made by map-updates.yml."
 
@@ -150,7 +154,7 @@ def make_routing(release, day, old, new, out, listing=None):
         if delta.exists():
             fresh = step("name", f["name"], sha256(old / f["name"]), f["sha256"], release, delta)
             steps += (chain(listing["steps"], "name", f["name"], fresh["from"]) + [fresh])[-STEPS:]
-    result = {"format": 1, "date": day, "base": f"{URL}{release}/", "attribution": CREDIT, "files": files,
+    result = {"format": 1, "date": day, "base": f"{URL}{release}/", "attribution": CREDIT + (OS_CREDIT if (new / "uk-terrain.dmhill").exists() else ""), "files": files,
               # Files that an app from before them does not know, so it never fetches them. The map works without them.
               "optional": [pack(out, n, new / n) for n in OPTIONAL if (new / n).exists()],
               "order": pack(out, "uk.dmcore.order", new / "uk.dmcore.order"), "steps": steps}
@@ -198,8 +202,32 @@ def gh(*args):
     return subprocess.run(["gh", *args, "--repo", REPO], check=True, capture_output=True, text=True).stdout
 
 
+def signed(path):
+    """The list's signature beside it, as "<list>.sig", when there is a key to sign with (the Actions secret MAP_CATALOG_KEY); else None.
+    It is checked against tools/map-catalog-public.pem, which is the key inside the app: a list signed with any other would stop every
+    phone from updating, so then nothing is published. Once phones have seen a signed list they take no other: do not drop the key."""
+    key = os.environ.get("MAP_CATALOG_KEY", "")
+    if not key.strip():
+        print("not signed: MAP_CATALOG_KEY is not set")
+        return None
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from map_catalog import normalise_pem
+    out = Path(str(path) + ".sig")
+    with tempfile.TemporaryDirectory() as d:
+        pem, raw = Path(d) / "key.pem", Path(d) / "sig"
+        pem.touch(mode=0o600)
+        pem.write_bytes(normalise_pem(key))
+        subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(pem), "-out", str(raw), str(path)], check=True, capture_output=True)
+        public = Path(__file__).resolve().parent.parent / "map-catalog-public.pem"
+        if subprocess.run(["openssl", "dgst", "-sha256", "-verify", str(public), "-signature", str(raw), str(path)], capture_output=True).returncode:
+            raise SystemExit("MAP_CATALOG_KEY does not belong to tools/map-catalog-public.pem: nothing published")
+        out.write_text(base64.b64encode(raw.read_bytes()).decode() + "\n")
+    return out
+
+
 def upload(kind, release, folder):
     tag, name = LISTS[kind]
+    signature = signed(Path(folder) / name)
     files = sorted(str(f) for f in Path(folder).iterdir() if f.is_file())
     what = "routing files" if kind == "routing" else "detailed map regions"
     # What an upload that died halfway left behind. A finished release of the same day is never replaced.
@@ -219,7 +247,8 @@ def upload(kind, release, folder):
             raise SystemExit("not uploaded whole: " + f)
     if subprocess.run(["gh", "release", "view", tag, "--repo", REPO], capture_output=True).returncode:
         gh("release", "create", tag, "--latest=false", "--title", tag, "--notes", f"Which {what} are newest. {MADE_BY}")
-    gh("release", "upload", tag, str(Path(folder) / name), "--clobber")
+    # One call, so that a phone hardly ever finds the new list with the old signature; it then keeps its map and looks again later.
+    gh("release", "upload", tag, *([str(signature)] if signature else []), str(Path(folder) / name), "--clobber")
     print("phones now see", release)
     tidy("routing-2" if kind == "routing" else "map-packs-2")
 
