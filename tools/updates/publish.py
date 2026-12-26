@@ -28,9 +28,10 @@ URL = f"https://github.com/{REPO}/releases/download/"
 LISTS = {"routing": ("routing-latest", "routing.json"), "packs": ("map-packs-latest", "map-packs.json")}
 CREDIT = "(c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright"
 CHUNK = 100 * 1024 * 1024
+OS_CREDIT = ". Contains OS data (c) Crown copyright and database right"
 STEPS = 30           # how many small updates in a row a phone can catch up with: ten weeks of them
 BUILD_DAYS = (0, 2, 4)   # Monday, Wednesday, Friday
-OPTIONAL = ("uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh")
+OPTIONAL = ("uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh", "uk-chargers.tsv", "uk-doors.tsv", "uk-terrain.dmhill")
 KEEP = 2             # releases that keep their whole files
 MADE_BY = "Made by map-updates.yml."
 
@@ -153,7 +154,7 @@ def make_routing(release, day, old, new, out, listing=None):
         if delta.exists():
             fresh = step("name", f["name"], sha256(old / f["name"]), f["sha256"], release, delta)
             steps += (chain(listing["steps"], "name", f["name"], fresh["from"]) + [fresh])[-STEPS:]
-    result = {"format": 1, "date": day, "base": f"{URL}{release}/", "attribution": CREDIT, "files": files,
+    result = {"format": 1, "date": day, "base": f"{URL}{release}/", "attribution": CREDIT + (OS_CREDIT if (new / "uk-terrain.dmhill").exists() else ""), "files": files,
               # Files that an app from before them does not know, so it never fetches them. The map works without them.
               "optional": [pack(out, n, new / n) for n in OPTIONAL if (new / n).exists()],
               "order": pack(out, "uk.dmcore.order", new / "uk.dmcore.order"), "steps": steps}

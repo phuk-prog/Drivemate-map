@@ -33,6 +33,21 @@ rm "$out/paths.osm.pbf"
 osmium tags-filter "$uk" a/height a/building:height a/building:levels -o "$out/high.osm.pbf" --overwrite --no-progress
 python3 "$here/tools/routing_core/building_heights.py" "$out/high.osm.pbf" "$out/new/uk-heights.dmhigh"
 rm "$out/high.osm.pbf"
+# Chargers, ways in at large places, and the height of the ground (Ordnance Survey). The maps do not wait for any of them: the app has
+# older ones of the first two in it, and does without the third.
+optional() { # NAME LEAST COMMAND...: made whole, and no smaller than LEAST bytes, or not at all
+  local name=$1 least=$2; shift 2
+  if "$@" "$out/$name" && [ "$(stat -c %s "$out/$name")" -ge "$least" ]; then mv "$out/$name" "$out/new/$name"
+  else rm -f "$out/$name"; echo "::warning::No $name this time"; fi
+}
+osmium tags-filter "$uk" nwr/amenity=charging_station -o "$out/chargers.osm.pbf" --overwrite --no-progress
+optional uk-chargers.tsv 250000 python3 "$here/tools/routing_core/chargers.py" "$out/chargers.osm.pbf"
+osmium tags-filter "$uk" n/entrance n/amenity=parking_entrance a/amenity a/shop a/tourism a/leisure a/healthcare a/office a/railway=station \
+  a/aeroway=terminal,aerodrome a/historic -o "$out/doors.osm.pbf" --overwrite --no-progress
+optional uk-doors.tsv 2500000 python3 "$here/tools/routing_core/doors.py" "$out/doors.osm.pbf"
+rm "$out/chargers.osm.pbf" "$out/doors.osm.pbf"
+python3 -c 'import numpy' 2>/dev/null || python3 -m pip install --quiet --break-system-packages numpy || true
+optional uk-terrain.dmhill 10000000 python3 "$here/tools/routing_core/terrain.py"
 follow=()
 [ -f "$out/old/uk.dmcore.order" ] && follow=(--follow "$out/old/uk.dmcore" "$out/old/uk.dmcore.order")
 "$out/build_core" "$out/core.sqlite" "$out/new/uk.dmcore" --order "$out/new/uk.dmcore.order" "${follow[@]}" 2>&1 | tee "$out/build.txt"
