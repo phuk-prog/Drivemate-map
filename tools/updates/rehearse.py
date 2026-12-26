@@ -234,12 +234,18 @@ def weeks(source, out):
             ways[o.id] = [n.ref for n in o.nodes]
     slowed, spoiled, renamed = sorted(ways)[:3]
     school = max(ways, key=lambda w: len(ways[w]))   # gets a sign: no cars in school hours
+    # The extract has roads only: a footpath from street to street.
+    path = osmium.osm.mutable.Way(id=9_000_000_001, version=1, nodes=[ways[slowed][0], ways[school][len(ways[school]) // 2]], tags={"highway": "footway"})
     camera = ways[slowed][1]   # Wells has none mapped, and the camera step rightly refuses an empty map
     for name in ("old", "new"):
         target = out / f"{name}.osm.pbf"
         target.unlink(missing_ok=True)
         with osmium.SimpleWriter(str(target)) as w:
+            planted = [path]
             for o in osmium.FileProcessor(source):
+                if o.is_relation():
+                    while planted:
+                        w.add(planted.pop(0))
                 if o.is_node() and o.id == camera:
                     w.add(o.replace(tags={"highway": "speed_camera"}))
                 elif name == "new" and o.is_way() and o.id in (slowed, spoiled, renamed, school):
@@ -249,6 +255,8 @@ def weeks(source, out):
                     w.add(o.replace(tags=tags))
                 else:
                     w.add(o)
+            for o in planted:
+                w.add(o)
     (out / "planted.txt").write_text(str(spoiled))
     (out / "school.txt").write_text(str(school))
 
@@ -297,6 +305,8 @@ def after(out):
     made = json.loads((out / "publish" / "routing.json").read_text())
     assert [f["name"] for f in made["files"]] == ["uk.dmcore", "uk.dmcore.ways", "uk-cameras.tsv", "uk-lanes.tsv"]
     # What older apps do not know is not where they would fetch it.
+    raw = (out / "new" / "uk-walk.dmwalk").read_bytes()
+    assert raw[:8] == b"DMWALK01" and int.from_bytes(raw[12:16], "little") > 0 and int.from_bytes(raw[24:28], "little") >= 2, "the footpath is missing"
     assert [f["name"] for f in made["optional"]] == ["uk-timed.tsv", "uk-walk.dmwalk"]
     assert [s["name"] for s in made["steps"]] == ["uk.dmcore", "uk.dmcore.ways"] and made["summary"] == "summary.json"
 
