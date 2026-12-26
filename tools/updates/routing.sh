@@ -23,6 +23,16 @@ python3 "$APP/tools/roadside/extract.py" "$uk" "$out/cameras-found.tsv"
 python3 "$APP/tools/roadside/lanes.py" "$uk" "$out/new/uk-lanes.tsv"
 g++ -std=c++17 -O3 "$here/tools/routing_core/build_core.cpp" -lsqlite3 -o "$out/build_core"
 python3 "$here/tools/routing_core/export.py" "$out/roads.osm.pbf" "$here" "$out/core.sqlite" "$out/extras.osm.pbf"
+# Roads shut only at set times: a file of their own, which only apps that know the times fetch.
+python3 "$here/tools/routing_core/timed_roads.py" "$out/roads.osm.pbf" "$here" "$out/core.sqlite" "$out/new/uk-timed.tsv"
+# Footpaths, for the way from the car to the door. Optional too: the app does without.
+osmium tags-filter "$uk" w/highway=footway,path,pedestrian,steps,cycleway,bridleway,track -o "$out/paths.osm.pbf" --overwrite --no-progress
+python3 "$here/tools/routing_core/walk_paths.py" "$out/paths.osm.pbf" "$out/roads.osm.pbf" "$here" "$out/new/uk-walk.dmwalk"
+rm "$out/paths.osm.pbf"
+# Heights of buildings, where the map has them.
+osmium tags-filter "$uk" a/height a/building:height a/building:levels -o "$out/high.osm.pbf" --overwrite --no-progress
+python3 "$here/tools/routing_core/building_heights.py" "$out/high.osm.pbf" "$out/new/uk-heights.dmhigh"
+rm "$out/high.osm.pbf"
 follow=()
 [ -f "$out/old/uk.dmcore.order" ] && follow=(--follow "$out/old/uk.dmcore" "$out/old/uk.dmcore.order")
 "$out/build_core" "$out/core.sqlite" "$out/new/uk.dmcore" --order "$out/new/uk.dmcore.order" "${follow[@]}" 2>&1 | tee "$out/build.txt"
@@ -51,8 +61,15 @@ for f in uk-cameras.tsv uk-lanes.tsv; do
   echo "$f: $was lines in the app, $now now"
   [ $((now * 10)) -ge $((was * 9)) ] || { echo "::error::$f lost too many lines"; exit 1; }
 done
-# The hierarchy against a plain search of every road, then every test drive: arrival, prompts, cameras, wrong turns.
 head -100 "$APP/tools/routing/reference/journeys.tsv" > "$out/check.tsv"
+timed=$(grep -c '^P' "$out/new/uk-timed.tsv")
+echo "uk-timed.tsv: $timed pieces of road"
+[ "$timed" -ge 1500 ] || { echo "::error::Most of the roads with times are missing"; exit 1; }
+# Those roads are used only when they are open (an older app has no such tool).
+[ ! -x "$TOOLS/dm_timed_eval" ] || "$TOOLS/dm_timed_eval" "$out/new/uk.dmcore" "$out/new/uk-timed.tsv" "$out/check.tsv"
+[ "$(stat -c %s "$out/new/uk-walk.dmwalk")" -ge 20000000 ] || { echo "::error::Most of the footpaths are missing"; exit 1; }
+[ ! -x "$TOOLS/dm_walk_eval" ] || "$TOOLS/dm_walk_eval" "$out/new/uk.dmcore" "$out/new/uk-walk.dmwalk"
+# The hierarchy against a plain search of every road, then every test drive: arrival, prompts, cameras, wrong turns.
 "$TOOLS/dm_route_eval" "$out/new/uk.dmcore" check "$out/check.tsv"
 "$TOOLS/dm_guide_eval" "${new[@]}" "$APP/tools/guidance/reference/journeys.tsv" "$out/steps.tsv" "$side"
 "$TOOLS/dm_drive_eval" "${new[@]}" synthetic "$APP/tools/guidance/reference/journeys.tsv" --roadside "$side"
