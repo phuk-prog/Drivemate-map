@@ -14,6 +14,8 @@ week in December 2026: North West England 0.7 MB instead of 245 MB.
 
 - `fetch_uk.sh`: the newest UK map from Geofabrik, checked against its MD5.
 - `routing.sh`, `packs.sh`: build, make the deltas, apply each one and compare, and run the checks.
+- The regions hold only what the app draws (`dm_data_delta slim`, in drivemate-app's `engine/src/map/slim.cpp`). Something new
+  drawn from a layer that is left out there needs that file changed first; the next weekly build then has it.
 - `publish.py`: uploads, then switches the "latest" list last. If anything fails before that, phones see nothing.
 - Built with the engine in `phuk-prog/drivemate-app` and the routing builder in `tools/routing_core`.
 - Whole files are kept for the newest two releases made here; the deltas stay. Older releases are not touched.
