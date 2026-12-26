@@ -25,7 +25,10 @@ echo "::endgroup::"
 python3 "$here/tools/updates/publish.py" list-packs "$here/tiles/map-pack-regions.json" | while read -r id bbox; do
   echo "::group::$id"
   "$out/bin/pmtiles" extract "$out/uk.pmtiles" "$out/cut.pmtiles" --bbox="$bbox" > /dev/null
-  "$TOOLS/dm_data_delta" pack "$out/cut.pmtiles" "$out/publish/$id.pmtiles"
+  # Without the layers and properties the app never draws: about half the size. Then every shape and label the app makes of the
+  # two is compared, so nothing that is seen can go missing.
+  "$TOOLS/dm_data_delta" slim "$out/cut.pmtiles" "$out/publish/$id.pmtiles"
+  "$TOOLS/dm_data_delta" looks "$out/cut.pmtiles" "$out/publish/$id.pmtiles"
   "$out/bin/pmtiles" verify "$out/publish/$id.pmtiles"
   if python3 "$here/tools/updates/publish.py" fetch-pack "$id" "$out/old/now.pmtiles"; then
     "$TOOLS/dm_data_delta" make "$out/old/now.pmtiles" "$out/publish/$id.pmtiles" "$out/publish/$id.delta"
