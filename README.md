@@ -11,7 +11,7 @@ does not clear source-data, attribution or redistribution obligations.
 
 The old audit/test suites and workflows were removed at the owner's request in
 December 2026. Two workflows have been added since: `map-updates.yml` rebuilds
-and publishes the maps about weekly, and `checks.yml` rehearses that job on
+and publishes the maps three times a week, and `checks.yml` rehearses that job on
 every pull request and every Wednesday. See tools/updates/README.md.
 
 The new remote audit plan (docs/audits/remote-v1/PLAN.md) is not in any

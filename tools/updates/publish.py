@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The lists phones read, and the releases behind them. Used by routing.sh, packs.sh and map-updates.yml.
 
-publish.py due routing|packs                       prints yes when the published maps are six days old or more
+publish.py due routing|packs                       prints yes when Monday's, Wednesday's or Friday's build has not been made yet
 publish.py fetch-routing DIR                       the routing files phones have now (nothing before the first release)
 publish.py make-routing RELEASE DAY OLD NEW OUT    parts and routing.json
 publish.py list-packs REGIONS.json                 id and box of each region
@@ -25,7 +25,8 @@ URL = f"https://github.com/{REPO}/releases/download/"
 LISTS = {"routing": ("routing-latest", "routing.json"), "packs": ("map-packs-latest", "map-packs.json")}
 CREDIT = "(c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright"
 CHUNK = 100 * 1024 * 1024
-WEEKS = 10           # how many small updates in a row a phone can catch up with
+STEPS = 30           # how many small updates in a row a phone can catch up with: ten weeks of them
+BUILD_DAYS = (0, 2, 4)   # Monday, Wednesday, Friday
 OPTIONAL = ("uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh")
 KEEP = 2             # releases that keep their whole files
 MADE_BY = "Made by map-updates.yml."
@@ -81,14 +82,20 @@ def edition(day, listing=None):
 
 def due(kind, today=None):
     day = day_of(kind, current(kind))
-    return day is None or ((today or datetime.date.today()) - day).days >= 6
+    if day is None:
+        return True
+    last = today or datetime.date.today()
+    while last.weekday() not in BUILD_DAYS:
+        last -= datetime.timedelta(days=1)
+    # The newest map to be had is one or two days old when it is built. A night that failed is made up for on the next.
+    return day < last - datetime.timedelta(days=2)
 
 
 def chain(steps, name_key, name, target):
-    """The steps that lead to `target`, newest last, at most WEEKS of them."""
+    """The steps that lead to `target`, newest last, at most STEPS of them."""
     by_end = {s["to"]: s for s in steps if s[name_key] == name}
     out = []
-    while target in by_end and len(out) < WEEKS:
+    while target in by_end and len(out) < STEPS:
         out.insert(0, by_end.pop(target))
         target = out[0]["from"]
     return out
@@ -142,7 +149,7 @@ def make_routing(release, day, old, new, out, listing=None):
         delta = out / (f["name"] + ".delta")
         if delta.exists():
             fresh = step("name", f["name"], sha256(old / f["name"]), f["sha256"], release, delta)
-            steps += (chain(listing["steps"], "name", f["name"], fresh["from"]) + [fresh])[-WEEKS:]
+            steps += (chain(listing["steps"], "name", f["name"], fresh["from"]) + [fresh])[-STEPS:]
     result = {"format": 1, "date": day, "base": f"{URL}{release}/", "attribution": CREDIT, "files": files,
               # Files that an app from before them does not know, so it never fetches them. The map works without them.
               "optional": [pack(out, n, new / n) for n in OPTIONAL if (new / n).exists()],
@@ -150,7 +157,7 @@ def make_routing(release, day, old, new, out, listing=None):
     if (out / "summary.json").exists():
         result["summary"] = "summary.json"
     (out / "routing.json").write_text(json.dumps(result, indent=1, sort_keys=True) + "\n")
-    print("whole:", sum(p["bytes"] for f in files + result["optional"] for p in f["parts"]), "bytes; from last week:",
+    print("whole:", sum(p["bytes"] for f in files + result["optional"] for p in f["parts"]), "bytes; from the one before:",
           sum(s["bytes"] for s in steps if s["url"].startswith(result["base"])))
 
 
@@ -181,7 +188,7 @@ def make_packs(release, day, region_file, out, listing=None):
         delta = out / (r["id"] + ".delta")
         if delta.exists():
             fresh = step("id", r["id"], before[r["id"]]["sha256"], sha, release, delta)
-            steps += (chain(listing.get("steps", []), "id", r["id"], fresh["from"]) + [fresh])[-WEEKS:]
+            steps += (chain(listing.get("steps", []), "id", r["id"], fresh["from"]) + [fresh])[-STEPS:]
     result = {"schema": 1, "format": "pmtiles-v3", "tile_type": "mvt", "version": day.replace("-", ""), "attribution": CREDIT,
               "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "packs": packs, "steps": steps}
     (out / "map-packs.json").write_text(json.dumps(result, indent=1, sort_keys=True) + "\n")

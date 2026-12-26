@@ -25,11 +25,23 @@ def parts(folder):
     import summary
 
     # Ten weeks of steps are kept, joined up; older phones download the whole file.
-    steps = [{"id": "a", "from": str(i), "to": str(i + 1)} for i in range(15)]
-    assert [s["from"] for s in publish.chain(steps, "id", "a", "15")] == [str(i) for i in range(5, 15)]
-    assert publish.chain(steps, "id", "b", "15") == []
+    steps = [{"id": "a", "from": str(i), "to": str(i + 1)} for i in range(45)]
+    assert [s["from"] for s in publish.chain(steps, "id", "a", "45")] == [str(i) for i in range(15, 45)]
+    assert publish.chain(steps, "id", "b", "45") == []
     publish.current = lambda kind: {"date": "2026-12-17", "version": "20261217"}
-    assert publish.due("routing", datetime.date(2026, 12, 23)) and not publish.due("packs", datetime.date(2026, 12, 22))
+    # Built on Friday the 18th with Thursday's map: next on Monday, or on Tuesday when that failed.
+    due = [publish.due(kind, datetime.date(2026, 12, d)) for kind in ("routing", "packs") for d in range(18, 23)]
+    assert due == [False, False, False, True, True] * 2
+    # Three a week, whether the map is one day old or two when it is built.
+    for old in (1, 2):
+        built = [datetime.date(2026, 12, 1)]
+        for d in range(4, 25):
+            night = datetime.date(2026, 12, d)
+            publish.current = lambda kind: {"date": built[-1].isoformat()}
+            if publish.due("routing", night):
+                built.append(night - datetime.timedelta(days=old))
+        assert len(built) == 10, built
+    publish.current = lambda kind: {"date": "2026-12-17", "version": "20261217"}
     # A mended map is worth a second edition on the same day, with a name phones have not seen.
     assert publish.edition("2026-12-17") == "2026-12-17-2" and publish.edition("2026-12-18") == "2026-12-18"
     publish.current = lambda kind: {"date": "2026-12-17-2"}
