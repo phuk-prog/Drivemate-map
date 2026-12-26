@@ -3,6 +3,8 @@
 Makes the UK routing files for the phone. Run by `tools/updates/routing.sh`.
 
 - `export.py`: roads from an OpenStreetMap extract to a database, plus `uk.dmcore.ways` (names, lanes, limits).
+- `timed_roads.py`: the roads and turns that are banned to cars only at set times, to `uk-timed.tsv`. The routing file
+  leaves such roads out, so an app that does not know this file never uses one. What is not understood is left out here too.
 - `build_core.cpp`: that database to `uk.dmcore`, the routing file.
 
 The app reads both in `engine/include/dm/routing_core.hpp` and `way_tags.hpp` (phuk-prog/drivemate-app). A change of

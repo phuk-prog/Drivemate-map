@@ -30,6 +30,7 @@ for week in old new; do
   python3 "$APP/tools/roadside/lanes.py" "$out/$week.osm.pbf" "$out/$week/uk-lanes.tsv"
   python3 "$APP/tools/roadside/extract.py" "$out/$week.osm.pbf" "$out/$week-cameras.tsv"
   python3 "$here/tools/routing_core/export.py" "$out/$week-roads.osm.pbf" "$here" "$out/$week.sqlite" "$out/$week-extras.osm.pbf"
+  python3 "$here/tools/routing_core/timed_roads.py" "$out/$week-roads.osm.pbf" "$here" "$out/$week.sqlite" "$out/$week/uk-timed.tsv"
   follow=()
   [ "$week" = new ] && follow=(--follow "$out/old/uk.dmcore" "$out/old/uk.dmcore.order")
   "$out/build_core" "$out/$week.sqlite" "$out/$week/uk.dmcore" --order "$out/$week/uk.dmcore.order" "${follow[@]}" 2>&1 | tee "$out/$week-build.txt" | tail -2
@@ -49,6 +50,10 @@ done
 printf 'wells\tshort\t51.2091\t-2.6461\t51.2180\t-2.6330\n' > "$out/journey.tsv"
 "$TOOLS/dm_route_eval" "$out/new/uk.dmcore" check "$out/journey.tsv" | tee "$out/check.txt"
 grep -q 'mismatches 0' "$out/check.txt"
+
+echo "== a street shut in school hours is in the file for the apps that know it, and not in the map for those that do not"
+python3 "$here/tools/updates/rehearse.py" timed "$out"
+if [ -x "$TOOLS/dm_timed_eval" ]; then "$TOOLS/dm_timed_eval" "$out/new/uk.dmcore" "$out/new/uk-timed.tsv" "$out/journey.tsv" plain | tee "$out/timed.txt"; fi
 
 echo "== an ordinary week passes; a lost road does not"
 python3 "$here/tools/updates/summary.py" compare "$out/old-summary.json" "$out/new-summary.json"

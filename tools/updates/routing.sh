@@ -23,6 +23,8 @@ python3 "$APP/tools/roadside/extract.py" "$uk" "$out/cameras-found.tsv"
 python3 "$APP/tools/roadside/lanes.py" "$uk" "$out/new/uk-lanes.tsv"
 g++ -std=c++17 -O3 "$here/tools/routing_core/build_core.cpp" -lsqlite3 -o "$out/build_core"
 python3 "$here/tools/routing_core/export.py" "$out/roads.osm.pbf" "$here" "$out/core.sqlite" "$out/extras.osm.pbf"
+# Roads shut only at set times: a file of their own, which only apps that know the times fetch.
+python3 "$here/tools/routing_core/timed_roads.py" "$out/roads.osm.pbf" "$here" "$out/core.sqlite" "$out/new/uk-timed.tsv"
 follow=()
 [ -f "$out/old/uk.dmcore.order" ] && follow=(--follow "$out/old/uk.dmcore" "$out/old/uk.dmcore.order")
 "$out/build_core" "$out/core.sqlite" "$out/new/uk.dmcore" --order "$out/new/uk.dmcore.order" "${follow[@]}" 2>&1 | tee "$out/build.txt"
@@ -51,8 +53,13 @@ for f in uk-cameras.tsv uk-lanes.tsv; do
   echo "$f: $was lines in the app, $now now"
   [ $((now * 10)) -ge $((was * 9)) ] || { echo "::error::$f lost too many lines"; exit 1; }
 done
-# The hierarchy against a plain search of every road, then every test drive: arrival, prompts, cameras, wrong turns.
 head -100 "$APP/tools/routing/reference/journeys.tsv" > "$out/check.tsv"
+timed=$(grep -c '^P' "$out/new/uk-timed.tsv")
+echo "uk-timed.tsv: $timed pieces of road"
+[ "$timed" -ge 1500 ] || { echo "::error::Most of the roads with times are missing"; exit 1; }
+# Those roads are used only when they are open (an older app has no such tool).
+[ ! -x "$TOOLS/dm_timed_eval" ] || "$TOOLS/dm_timed_eval" "$out/new/uk.dmcore" "$out/new/uk-timed.tsv" "$out/check.tsv"
+# The hierarchy against a plain search of every road, then every test drive: arrival, prompts, cameras, wrong turns.
 "$TOOLS/dm_route_eval" "$out/new/uk.dmcore" check "$out/check.tsv"
 "$TOOLS/dm_guide_eval" "${new[@]}" "$APP/tools/guidance/reference/journeys.tsv" "$out/steps.tsv" "$side"
 "$TOOLS/dm_drive_eval" "${new[@]}" synthetic "$APP/tools/guidance/reference/journeys.tsv" --roadside "$side"
