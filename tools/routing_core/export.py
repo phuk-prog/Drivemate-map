@@ -17,12 +17,16 @@ from pathlib import Path
 
 GUIDANCE_KEYS = ("highway", "junction", "name", "ref", "access:conditional")
 GUIDANCE_PREFIXES = ("destination", "lanes", "turn:lanes", "maxspeed", "oneway")
+NOT_EXITS = ("driveway", "parking_aisle", "emergency_access")  # nobody counts these as an exit of a roundabout
 ROADSIDE_KEYS = ("highway", "crossing", "crossing:signals", "crossing_ref", "traffic_calming", "direction",
                  "traffic_signals:direction")
 
 
 def guidance(tags):
-    return {k: v for k, v in tags.items() if k in GUIDANCE_KEYS or k.startswith(GUIDANCE_PREFIXES)}
+    kept = {k: v for k, v in tags.items() if k in GUIDANCE_KEYS or k.startswith(GUIDANCE_PREFIXES)}
+    if tags.get("service") in NOT_EXITS:
+        kept["service"] = tags["service"]
+    return kept
 
 
 def weather_only(condition):
