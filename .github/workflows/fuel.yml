@@ -1,0 +1,33 @@
+name: Fuel prices
+
+# Every six hours: one small file with the price at every UK filling station (tools/fuel/README.md).
+on:
+  schedule:
+    - cron: '41 0,6,12,18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuel
+  cancel-in-progress: false
+
+jobs:
+  fuel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write   # the release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/fuel/fuel.py uk-fuel.tsv.gz
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view fuel-latest >/dev/null 2>&1 || gh release create fuel-latest --latest=false --title "Fuel prices" \
+            --notes "The price at every UK filling station, for the app. Contains public sector information licensed under the Open Government Licence v3.0. Data via fuelpricetoday.co.uk."
+          gh release upload fuel-latest uk-fuel.tsv.gz --clobber
