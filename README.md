@@ -7,25 +7,17 @@ Map data remains under its applicable ODbL/DbCL terms. Original tooling is
 proprietary and source-visible; see [LICENSE.md](LICENSE.md). Public access
 does not clear source-data, attribution or redistribution obligations.
 
-## Automation and audit status
+## What runs
 
-The old audit/test suites and workflows were removed at the owner's request in
-December 2026. Two workflows have been added since: `map-updates.yml` rebuilds
-and publishes the maps three times a week, and `checks.yml` rehearses that job on
-every pull request and every Wednesday. See tools/updates/README.md.
+- `map-updates.yml` looks every night and builds and publishes the maps on Mondays, Wednesdays and Fridays.
+- `checks.yml` rehearses that job on one small town for every pull request and every Wednesday.
 
-The new remote audit plan (docs/audits/remote-v1/PLAN.md) is not in any
-repository this session can access. It is preparation only. Tests, builds and workflows are allowed now; Stage 1 of
-the plan may begin.
-
-See [cleanup record](docs/audits/remote-v1/CLEANUP.md).
-Old Git commits, releases and Actions history remain available; they provide
-no acceptance credit for the new audit.
+How it works, and what to do when it fails: `tools/updates/README.md`.
 
 ## Repository boundaries
 
-- This repository: map datasets, compilers, packaging, source retrieval,
-  catalog/checksum/signature validation and service implementation.
+- This repository: map datasets, compilers, packaging, source retrieval and
+  catalog/checksum/signature validation.
 - drivemate-app: Android app source and build tooling.
 - No Android APK signing is performed here. Map catalog signatures authenticate
   map data and do not sign an APK.
@@ -39,16 +31,12 @@ no acceptance credit for the new audit.
 - derived/: app-format road data and reports.
 - overview/, pilot/ and tiles/: display-map assets and configuration.
 - MANIFEST.json and release-pins.txt: retained data identities.
-- tools/: production source retrieval, compilation, packaging, integrity
-  validation and service tools.
-- deploy/: retained service deployment descriptions and scripts; not executed
-  by this cleanup.
+- tools/: what the two workflows run, and nothing else.
 
-The previous data pipeline is described in [UK map-data reference](docs/uk-map-data.md).
-Its workflow and schedule descriptions are historical: the named workflows
-have been removed. Existing releases are not refreshed by those deleted jobs.
+The old pipeline (Valhalla service, map intelligence, region packs) was taken out on 29 Dec 2026. It is in git's history: the last commit
+with it is 7417e11. [UK map-data reference](docs/uk-map-data.md) describes it.
 
-No map data is deleted by this cleanup. Retaining a dataset does not establish
+No map data was deleted. Retaining a dataset does not establish
 coverage, freshness, legal applicability or fitness for real-road guidance.
 Candidate routing remains unvalidated unless supported by separate evidence.
 

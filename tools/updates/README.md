@@ -23,6 +23,9 @@ week in December 2026: North West England 0.7 MB instead of 245 MB.
   drawn from a layer that is left out there needs that file changed first; the next build then has it.
 - `publish.py`: uploads, then switches the "latest" list last. If anything fails before that, phones see nothing.
 - Built with the engine in `phuk-prog/drivemate-app` and the routing builder in `tools/routing_core`.
+- The app's commit is fixed (`APP_COMMIT` in `map-updates.yml`), so that a mistake in the app cannot stop the maps. **When the app has
+  something new for the maps** (a layer to keep, a file's format, lanes a person has checked), put its new commit there. `checks.yml` uses the
+  app's newest and shows whether it works.
 - Whole files are kept for the newest two releases made here; the deltas stay. Older releases are not touched.
 
 ## What can go wrong, and what stops it
