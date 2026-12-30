@@ -23,6 +23,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # The app's commit the maps are built with: one that has built good maps. A change in the app cannot stop the maps until it is put here
+  # (tools/updates/README.md). checks.yml rehearses with the same one.
+  # The app no longer holds the tools this job runs: they are in this commit.
+  APP_COMMIT: 4a8bf44a0a2342d34671f62cc59ee75d4ac26f75
+
 concurrency:
   group: map-updates
   cancel-in-progress: false
@@ -62,6 +68,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phuk-prog/drivemate-app
+          ref: ${{ env.APP_COMMIT }}
           path: app
           persist-credentials: false
       - name: Room, memory and tools
@@ -108,6 +115,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phuk-prog/drivemate-app
+          ref: ${{ env.APP_COMMIT }}
           path: app
           persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
