@@ -26,12 +26,10 @@ How it works, and what to do when it fails: `tools/updates/README.md`.
 
 ## Retained data and tools
 
-- requests/: bounded area/source requests and provenance.
-- osm/: source extracts and provenance metadata.
-- derived/: app-format road data and reports.
-- overview/, pilot/ and tiles/: display-map assets and configuration.
+- osm/: the small town the rehearsal uses, and where it came from.
+- tiles/: the regions and their outlines.
 - MANIFEST.json and release-pins.txt: retained data identities.
-- tools/: what the two workflows run, and nothing else.
+- tools/: what the workflows run.
 
 Retaining a dataset does not establish
 coverage, freshness, legal applicability or fitness for real-road guidance.

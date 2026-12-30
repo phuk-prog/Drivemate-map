@@ -1,7 +1,7 @@
 # Licence
 
-The OpenStreetMap extracts in `osm/` and the databases derived from them in
-`derived/` are made available under the **Open Database License (ODbL) 1.0**:
+The OpenStreetMap extracts in `osm/` and the databases derived from them that
+are published as releases are made available under the **Open Database License (ODbL) 1.0**:
 https://opendatacommons.org/licenses/odbl/1-0/
 
 Individual contents of the database are covered by the Database Contents
