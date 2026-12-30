@@ -23,9 +23,8 @@ week in December 2026: North West England 0.7 MB instead of 245 MB.
   drawn from a layer that is left out there needs that file changed first; the next build then has it.
 - `publish.py`: uploads, then switches the "latest" list last. If anything fails before that, phones see nothing.
 - Built with the engine in `phuk-prog/drivemate-app` and the routing builder in `tools/routing_core`.
-- The app's commit is fixed (`APP_COMMIT` in `map-updates.yml`), so that a mistake in the app cannot stop the maps. **When the app has
-  something new for the maps** (a layer to keep, a file's format, lanes a person has checked), put its new commit there. `checks.yml` uses the
-  app's newest and shows whether it works.
+- The app's commit is fixed (`APP_COMMIT` in `map-updates.yml`, and the same in `checks.yml`): it holds the engine and tools this job runs.
+  Newer versions of the app do not hold them all.
 - Whole files are kept for the newest two releases made here; the deltas stay. Older releases are not touched.
 
 ## What can go wrong, and what stops it
@@ -37,9 +36,7 @@ week in December 2026: North West England 0.7 MB instead of 245 MB.
 | The map itself was damaged (a road deleted, limits rewritten) | `summary.py` holds the build back and says what changed. If it is real, run by hand with "accept" ticked |
 | A change to these scripts, the app or the builder breaks the job | `checks.yml` rehearses the whole job on Wells for every pull request and every Wednesday |
 | GitHub switches the schedule off after 60 quiet days | the job switches itself on again each night |
-| This job is deleted or stops without a word | `map-watch.yml` in drivemate-app looks from outside every day and raises an issue there |
 | Mistakes that were always in the map | `find_errors.py` lists likely ones at each build in one issue. A person checks each before it is changed in OpenStreetMap |
-| Lane arrows that are wrong or missing | `lane_suspects.py` (in drivemate-app, `tools/roadside`) lists them, most important first: `lane-review.tsv`, and `lane-review.html` to answer on. Phones do not read the list. Only what a person has answered, with a source and a day, goes into `uk-lanes-reviewed.tsv` in the app (`docs/LANE_REVIEW.md` there) |
 
 Map data (c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright.
 

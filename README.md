@@ -33,10 +33,7 @@ How it works, and what to do when it fails: `tools/updates/README.md`.
 - MANIFEST.json and release-pins.txt: retained data identities.
 - tools/: what the two workflows run, and nothing else.
 
-The old pipeline (Valhalla service, map intelligence, region packs) was taken out on 29 Dec 2026. It is in git's history: the last commit
-with it is 7417e11. [UK map-data reference](docs/uk-map-data.md) describes it.
-
-No map data was deleted. Retaining a dataset does not establish
+Retaining a dataset does not establish
 coverage, freshness, legal applicability or fitness for real-road guidance.
 Candidate routing remains unvalidated unless supported by separate evidence.
 

@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '41 12 * * 3'   # the app changes too: rehearse mid-week, before the next build is due
+    - cron: '41 12 * * 3'
 
 permissions:
   contents: read
@@ -22,6 +22,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: phuk-prog/drivemate-app
+          ref: 4a8bf44a0a2342d34671f62cc59ee75d4ac26f75   # the same as APP_COMMIT in map-updates.yml
           path: app
           persist-credentials: false
       - name: The weekly job is still here and still on a schedule

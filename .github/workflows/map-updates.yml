@@ -25,7 +25,8 @@ permissions:
 
 env:
   # The app's commit the maps are built with: one that has built good maps. A change in the app cannot stop the maps until it is put here
-  # (tools/updates/README.md). checks.yml rehearses with the app's newest instead, so trouble shows there first.
+  # (tools/updates/README.md). checks.yml rehearses with the same one.
+  # The app no longer holds the tools this job runs: they are in this commit.
   APP_COMMIT: 4a8bf44a0a2342d34671f62cc59ee75d4ac26f75
 
 concurrency:
