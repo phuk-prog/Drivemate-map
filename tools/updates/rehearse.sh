@@ -28,6 +28,8 @@ for week in old new; do
   osmium tags-filter "$out/$week.osm.pbf" w/highway w/route=ferry r/type=restriction n/barrier -o "$out/$week-roads.osm.pbf" --overwrite --no-progress
   osmium tags-filter "$out/$week.osm.pbf" r/type=enforcement n/place -o "$out/$week-extras.osm.pbf" --overwrite --no-progress
   python3 "$APP/tools/roadside/lanes.py" "$out/$week.osm.pbf" "$out/$week/uk-lanes.tsv"
+  python3 "$here/tools/routing_core/lane_links.py" "$out/$week.osm.pbf" "$here" "$out/$week/uk-lanes.tsv"
+  python3 "$APP/tools/roadside/spots.py" "$out/$week.osm.pbf" "$out/$week/uk-spots.tsv"
   python3 "$APP/tools/roadside/extract.py" "$out/$week.osm.pbf" "$out/$week-cameras.tsv"
   python3 "$here/tools/routing_core/export.py" "$out/$week-roads.osm.pbf" "$here" "$out/$week.sqlite" "$out/$week-extras.osm.pbf"
   python3 "$here/tools/routing_core/timed_roads.py" "$out/$week-roads.osm.pbf" "$here" "$out/$week.sqlite" "$out/$week/uk-timed.tsv"

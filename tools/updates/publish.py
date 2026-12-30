@@ -31,7 +31,7 @@ CHUNK = 100 * 1024 * 1024
 OS_CREDIT = ". Contains OS data (c) Crown copyright and database right"
 STEPS = 30           # how many small updates in a row a phone can catch up with: ten weeks of them
 BUILD_DAYS = (0, 2, 4)   # Monday, Wednesday, Friday
-OPTIONAL = ("uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh", "uk-chargers.tsv", "uk-doors.tsv", "uk-terrain.dmhill", "uk-parks.dmpark")
+OPTIONAL = ("uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh", "uk-chargers.tsv", "uk-doors.tsv", "uk-terrain.dmhill", "uk-parks.dmpark", "uk-spots.tsv", "uk-lanes-checked.tsv")
 KEEP = 2             # releases that keep their whole files
 MADE_BY = "Made by map-updates.yml."
 
