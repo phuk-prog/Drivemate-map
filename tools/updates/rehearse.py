@@ -365,7 +365,7 @@ def after(out):
     assert raw[:8] == b"DMWALK01" and int.from_bytes(raw[12:16], "little") > 0 and int.from_bytes(raw[24:28], "little") >= 2, "the footpath is missing"
     raw = (out / "new" / "uk-heights.dmhigh").read_bytes()
     assert raw[:8] == b"DMHIGH01" and raw[-4] == 18, "the building of three storeys is missing"   # 9 m
-    assert [f["name"] for f in made["optional"]] == ["uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh"]
+    assert [f["name"] for f in made["optional"]] == ["uk-timed.tsv", "uk-walk.dmwalk", "uk-heights.dmhigh", "uk-spots.tsv"]
     assert [s["name"] for s in made["steps"]] == ["uk.dmcore", "uk.dmcore.ways"] and made["summary"] == "summary.json"
 
 

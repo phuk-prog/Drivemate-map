@@ -15,7 +15,7 @@ import struct
 import sys
 from pathlib import Path
 
-GUIDANCE_KEYS = ("highway", "junction", "name", "ref", "access:conditional")
+GUIDANCE_KEYS = ("highway", "junction", "name", "ref", "access:conditional", "placement")
 GUIDANCE_PREFIXES = ("destination", "lanes", "turn:lanes", "maxspeed", "oneway")
 NOT_EXITS = ("driveway", "parking_aisle", "emergency_access")  # nobody counts these as an exit of a roundabout
 ROADSIDE_KEYS = ("highway", "crossing", "crossing:signals", "crossing_ref", "traffic_calming", "direction",
@@ -245,6 +245,8 @@ def main(pbf, map_repo, out, extras=None):
     # RoutePreferences.unpaved and RoadUsePenalty, as the app reads the same tags.
     unpaved = set("unpaved gravel fine_gravel compacted dirt earth ground grass grass_paver sand mud pebblestone "
                   "woodchips rock rocks clay".split())
+    # As bad for a car as a track: only the worst, as "bad" is said of many a street that everybody uses.
+    rough = {"very_bad", "horrible", "very_horrible", "impassable"}
     closed = set("no private agricultural forestry delivery customers destination_only".split())
     info = []
     way_tags, roadside = {}, {}
@@ -386,6 +388,7 @@ def main(pbf, map_repo, out, extras=None):
             avoid = (1 if highway in ("motorway", "motorway_link") else 0) | (2 if tags.get("toll") == "yes" else 0) \
                 | (4 if tags.get("route") == "ferry" else 0) \
                 | (8 if any(s.strip() in unpaved for s in tags.get("surface", "").lower().split(";"))
+                   or tags.get("smoothness") in rough
                    or tags.get("tracktype") in ("grade2", "grade3", "grade4", "grade5") else 0) | (32 if private else 0) | (64 if owners else 0)
             slow = 15.0 if highway == "service" else 10.0 if highway == "living_street" else 0.0
             # Bus streets, and roads signed "access only", are for getting to a place on them, not for cutting through.

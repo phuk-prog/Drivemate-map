@@ -21,6 +21,10 @@ osmium tags-filter "$uk" w/highway w/route=ferry r/type=restriction n/barrier -o
 osmium tags-filter "$uk" r/type=enforcement n/place -o "$out/extras.osm.pbf" --overwrite --no-progress
 python3 "$APP/tools/roadside/extract.py" "$uk" "$out/cameras-found.tsv"
 python3 "$APP/tools/roadside/lanes.py" "$uk" "$out/new/uk-lanes.tsv"
+# Which lane leads into which, and what the road signs say, at the end of the same file: apps that do not know those lines skip them.
+cp "$out/new/uk-lanes.tsv" "$out/lanes-only.tsv"
+python3 "$here/tools/routing_core/lane_links.py" "$uk" "$here" "$out/new/uk-lanes.tsv" ||
+  { cp "$out/lanes-only.tsv" "$out/new/uk-lanes.tsv"; echo "::warning::No lane links or road signs this time"; }
 g++ -std=c++17 -O3 "$here/tools/routing_core/build_core.cpp" -lsqlite3 -o "$out/build_core"
 python3 "$here/tools/routing_core/export.py" "$out/roads.osm.pbf" "$here" "$out/core.sqlite" "$out/extras.osm.pbf"
 # Roads shut only at set times: a file of their own, which only apps that know the times fetch.
@@ -36,6 +40,14 @@ optional() { # NAME LEAST COMMAND...: made whole, and no smaller than LEAST byte
   if "$@" "$out/$name" && [ "$(stat -c %s "$out/$name")" -ge "$least" ]; then mv "$out/$name" "$out/new/$name"
   else rm -f "$out/$name"; echo "::warning::No $name this time"; fi
 }
+# What to look out for on the road: level crossings, fords, low bridges, schools and more. The app has an older one in it.
+osmium tags-filter "$uk" n/railway=level_crossing n/highway=speed_camera n/enforcement r/enforcement nwr/amenity=school \
+  w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,residential,living_street \
+  -o "$out/spots.osm.pbf" --overwrite --no-progress
+optional uk-spots.tsv 9000000 timeout 3000 python3 "$APP/tools/roadside/spots.py" "$out/spots.osm.pbf"
+rm -f "$out/spots.osm.pbf"
+# The lanes read from street photos, as they are in the app's main branch today, so that phones need not wait for a new app.
+optional uk-lanes-checked.tsv 1000 curl -fsSL --retry 3 "${CHECKED_URL:-https://raw.githubusercontent.com/phuk-prog/drivemate-app/main/app/src/main/assets/roadside/uk-lanes-checked.tsv}" -o
 # Heights of buildings: the map's, and those measured from pictures where it has none. Without the second the file is made of the first.
 optional heights-pictures.npz 5000000 timeout 1800 python3 "$here/tools/routing_core/picture_heights.py"
 pictures=$out/new/heights-pictures.npz
