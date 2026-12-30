@@ -10,6 +10,7 @@ Makes the UK routing files for the phone. Run by `tools/updates/routing.sh`.
 - `picture_heights.py`: heights for buildings that OpenStreetMap has none for, measured from pictures by Microsoft (ML Building Footprints) and
   matched to OpenStreetMap by Overture Maps. All ODbL 1.0. Only those that differ from what the app would guess. The maps go out without it when
   it cannot be fetched.
+- `car_parks.py`: the outlines of car parks and where cars go into them, to `uk-parks.dmpark`: OpenStreetMap by way of Overture Maps, ODbL 1.0.
 - `chargers.py`: charging points for cars, with their plugs and power where OpenStreetMap has them, to `uk-chargers.tsv`.
 - `doors.py`: main doors, other doors and car park entrances of named places, to `uk-doors.tsv`.
 - `terrain.py`: the height of the ground from OS Terrain 50 (Open Government Licence; Great Britain only), to `uk-terrain.dmhill`.

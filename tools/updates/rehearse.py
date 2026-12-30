@@ -19,6 +19,7 @@ def parts(folder):
     road_times()
     on_foot()
     how_high()
+    car_parks_ways_in()
     sys.path.insert(0, folder)
     import alarm
     import publish
@@ -242,6 +243,20 @@ def how_high():
     edge = 8094 / b.SIDE * 360 - 180   # where two squares meet
     found = p.points(np.array([house(edge - 20 / 69000, 53.42, 40)]), np.array([22.0]))
     assert sorted(int(x) for x, y, h in found) == [8093, 8094], found
+
+
+def car_parks_ways_in():
+    import car_parks as c
+    square = [(0, 0), (100, 0), (100, 100), (0, 100)]
+    nowhere = lambda x, y: False
+    found = c.ways_in(square, [([(-20, 50), (50, 50)], True, True), ([(50, 50), (50, 120)], True, False), ([(10, -10), (10, 20)], False, True)], nowhere)
+    assert [(at, goes, comes, leads) for at, within, goes, comes, leads in found] == [((0, 50), True, True, 100), ((50, 100), False, True, 100), ((10, 0), False, True, 20)], found
+    assert not c.ways_in(square, [([(-20, 50), (-5, 60)], True, True)], nowhere), "a road beside it does not go in"
+    assert not c.ways_in(square, [([(-20, 50), (50, 50)], True, True)], lambda x, y: x < 0), "from the other half of it is no way in"
+    assert c.directions([{"access_type": "denied", "when": {"heading": "backward"}}]) == (True, False) and c.directions(None) == (True, True)
+    assert c.directions([{"access_type": "denied", "when": {}}, {"access_type": "allowed", "when": {"using": ["as_customer"]}}]) == (True, True)
+    assert [c.what(t) & 3 for t in ({}, {"access": "customers"}, {"access": "private"}, {"access": "private", "motorcar": "yes"})] == [0, 1, 2, 0]
+    assert c.varint(300) == b"\xac\x02" and c.zigzag(-1) == b"\x01"
 
 
 def timed(out):
