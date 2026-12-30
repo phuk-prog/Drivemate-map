@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""building_heights.py UK.osm.pbf OUT.dmhigh
+"""building_heights.py UK.osm.pbf OUT.dmhigh [PICTURES.npz]
 
 How high buildings are, for the ones OpenStreetMap says it of: their height, or the storeys counted by a mapper at 3 m each.
-Nothing is guessed: a building without either is not in the file, and the app draws it flat. The map pictures have the
+Nothing is guessed: a building without either is only in the file when picture_heights.py found a height for it. The map pictures have the
 outlines; this has a point in each building (in each square of the map, for one that lies across several) and its height.
 
 File (little endian): "DMHIGH01", int32 days since 1970, int32 squares; keys of the squares (int64, y << 32 | x, zoom 14);
@@ -65,7 +65,7 @@ def inside(rings, west, north, east, south):
     return None
 
 
-def main(source, out):
+def main(source, out, pictures=None):
     import osmium
     squares, count = {}, Counter()
 
@@ -97,6 +97,13 @@ def main(source, out):
                             squares.setdefault(y << 32 | x, set()).add(at[0] << 20 | at[1] << 8 | code(h[0]))
 
     Buildings().apply_file(source, locations=True, idx="flex_mem")
+    if pictures:
+        import numpy as np
+        with np.load(pictures) as more:
+            for x, y, h in zip(more["x"].tolist(), more["y"].tolist(), more["high"].tolist()):
+                at = min(4095, int(x % 1 * 4096)) << 20 | min(4095, int(y % 1 * 4096)) << 8
+                squares.setdefault(int(y) << 32 | int(x), set()).add(at | code(h))
+                count["pictures"] += 1
     keys = sorted(squares)
     starts = [0]
     for k in keys:
@@ -111,4 +118,4 @@ def main(source, out):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])

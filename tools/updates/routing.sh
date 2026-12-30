@@ -29,17 +29,20 @@ python3 "$here/tools/routing_core/timed_roads.py" "$out/roads.osm.pbf" "$here" "
 osmium tags-filter "$uk" w/highway=footway,path,pedestrian,steps,cycleway,bridleway,track -o "$out/paths.osm.pbf" --overwrite --no-progress
 python3 "$here/tools/routing_core/walk_paths.py" "$out/paths.osm.pbf" "$out/roads.osm.pbf" "$here" "$out/new/uk-walk.dmwalk"
 rm "$out/paths.osm.pbf"
-# Heights of buildings, where the map has them.
-osmium tags-filter "$uk" a/height a/building:height a/building:levels -o "$out/high.osm.pbf" --overwrite --no-progress
-python3 "$here/tools/routing_core/building_heights.py" "$out/high.osm.pbf" "$out/new/uk-heights.dmhigh"
-rm "$out/high.osm.pbf"
-# Chargers, ways in at large places, and the height of the ground (Ordnance Survey). The maps do not wait for any of them: the app has
+# Chargers, ways in at large places, and the height of the ground (Ordnance Survey). The maps go out without any that cannot be made: the app has
 # older ones of the first two in it, and does without the third.
 optional() { # NAME LEAST COMMAND...: made whole, and no smaller than LEAST bytes, or not at all
   local name=$1 least=$2; shift 2
   if "$@" "$out/$name" && [ "$(stat -c %s "$out/$name")" -ge "$least" ]; then mv "$out/$name" "$out/new/$name"
   else rm -f "$out/$name"; echo "::warning::No $name this time"; fi
 }
+# Heights of buildings: the map's, and those measured from pictures where it has none. Without the second the file is made of the first.
+optional heights-pictures.npz 5000000 timeout 1800 python3 "$here/tools/routing_core/picture_heights.py"
+pictures=$out/new/heights-pictures.npz
+[ -f "$pictures" ] && mv "$pictures" "$out/heights-pictures.npz" && pictures=$out/heights-pictures.npz || pictures=
+osmium tags-filter "$uk" a/height a/building:height a/building:levels -o "$out/high.osm.pbf" --overwrite --no-progress
+python3 "$here/tools/routing_core/building_heights.py" "$out/high.osm.pbf" "$out/new/uk-heights.dmhigh" ${pictures:+"$pictures"}
+rm -f "$out/high.osm.pbf" "$out/heights-pictures.npz"
 osmium tags-filter "$uk" nwr/amenity=charging_station -o "$out/chargers.osm.pbf" --overwrite --no-progress
 optional uk-chargers.tsv 250000 python3 "$here/tools/routing_core/chargers.py" "$out/chargers.osm.pbf"
 osmium tags-filter "$uk" n/entrance n/amenity=parking_entrance a/amenity a/shop a/tourism a/leisure a/healthcare a/office a/railway=station \

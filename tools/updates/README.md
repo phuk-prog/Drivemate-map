@@ -10,7 +10,7 @@
 
 `uk-timed.tsv` (roads shut only at set times) is under "optional" in `routing.json`, not among the "files": apps from
 before it never fetch it, and for them those roads stay shut. `uk-walk.dmwalk` (footpaths) and `uk-heights.dmhigh` (heights of
-buildings) are there as well, and so are `uk-chargers.tsv`, `uk-doors.tsv` and `uk-terrain.dmhill` (hills, from Ordnance Survey):
+buildings: OpenStreetMap's, and Microsoft's from pictures by way of Overture Maps, ODbL) are there as well, and so are `uk-chargers.tsv`, `uk-doors.tsv` and `uk-terrain.dmhill` (hills, from Ordnance Survey):
 one of these three that cannot be made is left out, with a warning, and the maps go out without it.
 
 **The phone gets only what changed.** Each release has a small `.delta` from the one before, and the lists hold the last
