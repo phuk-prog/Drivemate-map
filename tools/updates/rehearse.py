@@ -231,6 +231,17 @@ def how_high():
         p = b.inside([ring], x, 0, x + 1, 1)
         assert x < p[0] < x + 1 and 0.2 < p[1] < 0.8, "a building across two squares has a point in both"
     assert b.inside([ring], 2, 0, 3, 1) is None
+    # From pictures: only what the app would not have guessed, and a point in each square.
+    import numpy as np
+    import shapely
+    import picture_heights as p
+    assert p.usual(np.array([5, 30, 100, 500, 5000])).tolist() == [0, 2.6, 7.0, 8.5, 9.5], "as usualHeightM in the app"
+    house = lambda lon, lat, size: shapely.box(lon, lat, lon + size / 69000, lat + size / 111195)
+    found = p.points(np.array([house(-2.15, 53.4, 10), house(-2.15, 53.41, 10), house(-2.15, 53.42, 30)]), np.array([5.4, 3.0, 22.0]))
+    assert [round(h, 1) for x, y, h in found] == [4.6, 22.6], found
+    edge = 8094 / b.SIDE * 360 - 180   # where two squares meet
+    found = p.points(np.array([house(edge - 20 / 69000, 53.42, 40)]), np.array([22.0]))
+    assert sorted(int(x) for x, y, h in found) == [8093, 8094], found
 
 
 def timed(out):

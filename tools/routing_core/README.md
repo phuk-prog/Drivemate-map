@@ -6,7 +6,10 @@ Makes the UK routing files for the phone. Run by `tools/updates/routing.sh`.
 - `timed_roads.py`: the roads and turns that are banned to cars only at set times, to `uk-timed.tsv`. The routing file
   leaves such roads out, so an app that does not know this file never uses one. What is not understood is left out here too.
 - `walk_paths.py`: footpaths, steps and pedestrian streets, and the roads not to walk along, to `uk-walk.dmwalk`.
-- `building_heights.py`: the height of buildings that have one in OpenStreetMap, to `uk-heights.dmhigh`.
+- `building_heights.py`: the height of buildings that have one in OpenStreetMap, to `uk-heights.dmhigh`, with those of the next line.
+- `picture_heights.py`: heights for buildings that OpenStreetMap has none for, measured from pictures by Microsoft (ML Building Footprints) and
+  matched to OpenStreetMap by Overture Maps. All ODbL 1.0. Only those that differ from what the app would guess. The maps go out without it when
+  it cannot be fetched.
 - `chargers.py`: charging points for cars, with their plugs and power where OpenStreetMap has them, to `uk-chargers.tsv`.
 - `doors.py`: main doors, other doors and car park entrances of named places, to `uk-doors.tsv`.
 - `terrain.py`: the height of the ground from OS Terrain 50 (Open Government Licence; Great Britain only), to `uk-terrain.dmhill`.
