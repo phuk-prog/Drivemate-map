@@ -5,7 +5,6 @@ set -euo pipefail
 uk=$1 day=$2 out=${3:?}
 here=$(cd "$(dirname "$0")/../.." && pwd)
 release=map-packs-${day//-/}
-# The same versions as tools/build_tiles.sh.
 planetiler=0.10.2 planetiler_sha=f310bd0413e2e4512b27f4046d418664e8e1d3bf31603c2a70e23de06c167e4d
 pmtiles=1.31.2 pmtiles_sha=3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
 mkdir -p "$out/bin" "$out/old" "$out/publish"
