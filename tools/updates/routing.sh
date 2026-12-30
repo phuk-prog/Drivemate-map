@@ -43,6 +43,8 @@ pictures=$out/new/heights-pictures.npz
 osmium tags-filter "$uk" a/height a/building:height a/building:levels -o "$out/high.osm.pbf" --overwrite --no-progress
 python3 "$here/tools/routing_core/building_heights.py" "$out/high.osm.pbf" "$out/new/uk-heights.dmhigh" ${pictures:+"$pictures"}
 rm -f "$out/high.osm.pbf" "$out/heights-pictures.npz"
+# Car parks and where cars go in. The app has an older one in it.
+optional uk-parks.dmpark 6000000 timeout 1800 python3 "$here/tools/routing_core/car_parks.py"
 osmium tags-filter "$uk" nwr/amenity=charging_station -o "$out/chargers.osm.pbf" --overwrite --no-progress
 optional uk-chargers.tsv 250000 python3 "$here/tools/routing_core/chargers.py" "$out/chargers.osm.pbf"
 osmium tags-filter "$uk" n/entrance n/amenity=parking_entrance a/amenity a/shop a/tourism a/leisure a/healthcare a/office a/railway=station \
