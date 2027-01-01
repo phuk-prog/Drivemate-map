@@ -1,0 +1,205 @@
+{
+  "scope": "GitHub release metadata only",
+  "totals": {
+    "PASS": 36,
+    "FAIL": 0,
+    "BLOCKED": 3
+  },
+  "checks": [
+    {
+      "id": "routing_core.identity",
+      "status": "PASS",
+      "detail": "pinned repository and tag returned"
+    },
+    {
+      "id": "routing.manifest",
+      "status": "PASS",
+      "detail": "routing-core.json: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "uk.dmcore.chunk_metadata",
+      "status": "PASS",
+      "detail": "21 observed chunks; contiguous zero-based indices and valid asset metadata required"
+    },
+    {
+      "id": "uk.dmcore.ways.chunk_metadata",
+      "status": "PASS",
+      "detail": "2 observed chunks; contiguous zero-based indices and valid asset metadata required"
+    },
+    {
+      "id": "routing.compressed_total",
+      "status": "PASS",
+      "detail": "observed compressed chunks total: 859632789; app pin: 859632789"
+    },
+    {
+      "id": "overview_map.identity",
+      "status": "PASS",
+      "detail": "pinned repository and tag returned"
+    },
+    {
+      "id": "map.overview_digest",
+      "status": "PASS",
+      "detail": "uk-base.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_ids",
+      "status": "PASS",
+      "detail": "13 catalogue region IDs"
+    },
+    {
+      "id": "map.region_bbox.uk-base",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.uk-base",
+      "status": "PASS",
+      "detail": "uk-base.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.north-west-england",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.north-west-england",
+      "status": "PASS",
+      "detail": "north-west-england.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.north-east-england",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.north-east-england",
+      "status": "PASS",
+      "detail": "north-east-england.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.yorkshire-humber",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.yorkshire-humber",
+      "status": "PASS",
+      "detail": "yorkshire-humber.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.east-midlands",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.east-midlands",
+      "status": "PASS",
+      "detail": "east-midlands.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.west-midlands",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.west-midlands",
+      "status": "PASS",
+      "detail": "west-midlands.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.east-of-england",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.east-of-england",
+      "status": "PASS",
+      "detail": "east-of-england.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.london",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.london",
+      "status": "PASS",
+      "detail": "london.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.south-east-england",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.south-east-england",
+      "status": "PASS",
+      "detail": "south-east-england.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.south-west-england",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.south-west-england",
+      "status": "PASS",
+      "detail": "south-west-england.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.wales",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.wales",
+      "status": "PASS",
+      "detail": "wales.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.scotland",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.scotland",
+      "status": "PASS",
+      "detail": "scotland.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "map.region_bbox.northern-ireland",
+      "status": "PASS",
+      "detail": "declared geographic bounding box and zoom syntax only; not coverage"
+    },
+    {
+      "id": "map.region_asset.northern-ireland",
+      "status": "PASS",
+      "detail": "northern-ireland.pmtiles: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "search.identity",
+      "status": "PASS",
+      "detail": "pinned repository and tag returned"
+    },
+    {
+      "id": "search.gzip",
+      "status": "PASS",
+      "detail": "uk.dmsearch.gz: returned asset metadata matches stated requirements"
+    },
+    {
+      "id": "search.raw_sha256",
+      "status": "BLOCKED",
+      "detail": "not decompressed; raw digest cannot be established from release metadata"
+    },
+    {
+      "id": "data.bytes",
+      "status": "BLOCKED",
+      "detail": "actual content and checksum verification not yet performed"
+    },
+    {
+      "id": "map.road_truth",
+      "status": "BLOCKED",
+      "detail": "metadata does not verify roads, restrictions, lanes, coverage, or tile content"
+    }
+  ]
+}

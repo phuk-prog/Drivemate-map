@@ -1,0 +1,489 @@
+{
+  "schema": 1,
+  "observed_at": "2027-01-01",
+  "scope": "GitHub release asset metadata only; no files downloaded or data content inspected",
+  "pins": [
+    {
+      "repo": "phuk-prog/drivemate-app",
+      "commit": "454bb46f7b2bd9cf07c7cc8b687fb9507f53c9b6",
+      "tree": "c088dde432075df6c9ffdc0dc717e0a7b11549fe"
+    },
+    {
+      "repo": "phuk-prog/Drivemate-map",
+      "commit": "b13eb6fbf4336503dd440e24a9579d07f8f4f2e5",
+      "tree": "c8b6ce983db4baed86fee2532bf582b1ab88d143"
+    },
+    {
+      "repo": "phuk-prog/drivemate-improvements",
+      "commit": "67cb0cb99fb453e365d17e4a9c4df714158e17c4",
+      "tree": "c3b4821db826f17c2a19c82ac72a0fa501dd3c51"
+    }
+  ],
+  "app_data_pin_file": "data-versions.json",
+  "app_data_pins": {
+    "_comment": "The one place that pins published data releases. The tools and the app read it: app/build.gradle.kts passes it to the app. Change it with tools/update_data.py, not by hand.",
+    "routing_core": {
+      "release": "routing-core-5-20261202T105716Z-7d3fb1d7c0d7",
+      "manifest_sha256": "6ef47a7f273ebd48084c4b84d1efd41b4729451410e2c3091939f76b236a139d",
+      "repo": "phuk-prog/Drivemate-map",
+      "download_bytes": 859632789
+    },
+    "overview_map": {
+      "release": "map-packs-20261204",
+      "file": "uk-base.pmtiles",
+      "sha256": "5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a",
+      "repo": "phuk-prog/Drivemate-map"
+    },
+    "search": {
+      "release": "search-uk-20261225T230928Z",
+      "gz_sha256": "8e9f7fc3746ddf7d9d69240ca768440286729e3acef3dac61c1f384913cac274",
+      "raw_sha256": "13fc5eddb85b4da403e04ccd5b7e991713cd2ab6092e1ff4d5dbcb28b395a3c4",
+      "repo": "phuk-prog/drivemate-app",
+      "gz_bytes": 74123220,
+      "raw_bytes": 155775102
+    }
+  },
+  "region_catalogue": {
+    "path": "tiles/map-pack-regions.json",
+    "repo": "phuk-prog/Drivemate-map",
+    "commit": "b13eb6fbf4336503dd440e24a9579d07f8f4f2e5",
+    "blob_sha": "be702533b0b4da3ecb4a1a7efb99f7d3d7d848c2",
+    "content": {
+      "comment": "Downloadable map area packs. Each is a PMTiles extract of the UK vector tiles for a bounding box. Boxes overlap on purpose so a drive across a border never leaves a gap. Keep every pack under 1.9 GB (GitHub's limit is 2 GiB per file).",
+      "regions": [
+        {
+          "id": "uk-base",
+          "name": "UK overview (zoom 0-10, built into the app)",
+          "bbox": [
+            -8.7,
+            49.8,
+            2,
+            60.95
+          ],
+          "minzoom": 0,
+          "maxzoom": 10,
+          "bundled": true
+        },
+        {
+          "id": "north-west-england",
+          "name": "North West England",
+          "bbox": [
+            -3.65,
+            52.95,
+            -1.8,
+            55.2
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        },
+        {
+          "id": "north-east-england",
+          "name": "North East England",
+          "bbox": [
+            -2.7,
+            54.4,
+            -0.7,
+            55.85
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        },
+        {
+          "id": "yorkshire-humber",
+          "name": "Yorkshire and the Humber",
+          "bbox": [
+            -2.6,
+            52.95,
+            0.2,
+            54.6
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        },
+        {
+          "id": "east-midlands",
+          "name": "East Midlands",
+          "bbox": [
+            -2,
+            52.4,
+            0.4,
+            53.6
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        },
+        {
+          "id": "west-midlands",
+          "name": "West Midlands",
+          "bbox": [
+            -3.25,
+            51.8,
+            -1.2,
+            53.2
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        },
+        {
+          "id": "east-of-england",
+          "name": "East of England",
+          "bbox": [
+            -0.7,
+            51.3,
+            1.8,
+            53.1
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        },
+        {
+          "id": "london",
+          "name": "London",
+          "bbox": [
+            -0.6,
+            51.25,
+            0.35,
+            51.75
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        },
+        {
+          "id": "south-east-england",
+          "name": "South East England",
+          "bbox": [
+            -1.9,
+            50.7,
+            1.5,
+            51.8
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        },
+        {
+          "id": "south-west-england",
+          "name": "South West England",
+          "bbox": [
+            -6.5,
+            49.8,
+            -1.3,
+            52
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        },
+        {
+          "id": "wales",
+          "name": "Wales",
+          "bbox": [
+            -5.4,
+            51.3,
+            -2.6,
+            53.5
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        },
+        {
+          "id": "scotland",
+          "name": "Scotland",
+          "bbox": [
+            -8.7,
+            54.6,
+            -0.7,
+            60.95
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        },
+        {
+          "id": "northern-ireland",
+          "name": "Northern Ireland",
+          "bbox": [
+            -8.3,
+            54,
+            -5.3,
+            55.4
+          ],
+          "minzoom": 0,
+          "maxzoom": 14
+        }
+      ]
+    }
+  },
+  "release_probes": [
+    {
+      "kind": "routing_core",
+      "repo": "phuk-prog/Drivemate-map",
+      "tag": "routing-core-5-20261202T105716Z-7d3fb1d7c0d7",
+      "found": true,
+      "published": "2026-12-15T03:34:13Z",
+      "assets": [
+        {
+          "name": "routing-core.json",
+          "size": 4514,
+          "digest": "sha256:6ef47a7f273ebd48084c4b84d1efd41b4729451410e2c3091939f76b236a139d",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.000.gz",
+          "size": 52560532,
+          "digest": "sha256:328182b799850fccf11e21c12efeb34ef912d9f83269c81ae8ef70055fc57dd6",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.001.gz",
+          "size": 48117013,
+          "digest": "sha256:116ab8a17ea25e85e9227fd3e23725e4a25cd17dab51f76d4bd5d3dda89981b5",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.002.gz",
+          "size": 41429422,
+          "digest": "sha256:c5bf943c9f2eda23c75ea0b85c19273826ce35dce2d04cffb3041bb0c8ce1f1d",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.003.gz",
+          "size": 41896215,
+          "digest": "sha256:feb804bfdf06106c8df62f934b14c4eded73373a4bec111a792bfc01d93e408a",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.004.gz",
+          "size": 41626846,
+          "digest": "sha256:938cfee685b12f07d71c6fda055427e77a5bb38a038446c7e700d7dd6eb37b6d",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.005.gz",
+          "size": 40817870,
+          "digest": "sha256:45ccfdcea4f222bdc829ade90c978c3e491a45c30905a6c5a94fce9237256532",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.006.gz",
+          "size": 42375755,
+          "digest": "sha256:31e0a0a397496d5c8e04fc9b053bf26faf5c6e2fa3db7601824e097abdb3f0c4",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.007.gz",
+          "size": 34528159,
+          "digest": "sha256:7bb8fc75c0738d22d332c9a6c32155e82d651d6aff0b4e6394080113cbf30518",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.008.gz",
+          "size": 21411438,
+          "digest": "sha256:333836ffe353f3124772881813fae23806a53afd8e9c8d28a40f61c9fe536029",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.009.gz",
+          "size": 36404833,
+          "digest": "sha256:3c0714f0c9d741ca32543640161c0ec43dfca0954afde3029e2eb2aa7fa8e61e",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.010.gz",
+          "size": 38752211,
+          "digest": "sha256:1aa1ae1b2e8086b7a4ae86a1823628ac18d23a10f31682c422a65b8c0d968d63",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.011.gz",
+          "size": 38664963,
+          "digest": "sha256:199a0a10c31cd832cdd183eb98f361a3e8fe99c10af37933acf300fd30bb252c",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.012.gz",
+          "size": 38835438,
+          "digest": "sha256:183d3b48861faf09b3b1904760e19cadb3d1a79c0fff3709338b2d85d1553990",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.013.gz",
+          "size": 33374601,
+          "digest": "sha256:9d5927c2420cd6e863b064169f89b6b2e2a2d35011cb67611a98bdb7caab9bc4",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.014.gz",
+          "size": 39129772,
+          "digest": "sha256:b917c24e1ee79b58038c601f779a8b4e1c8e76898acc2895e5d0a139af4e6667",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.015.gz",
+          "size": 38975401,
+          "digest": "sha256:63e293c56867b90b85f3fe93bacd4f675ca3046777a317386a185c3963667b0a",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.016.gz",
+          "size": 39056359,
+          "digest": "sha256:4e56b996543ee18ed8cfd1476527aea2433a0c7a95db0983582c09bc361c07bb",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.017.gz",
+          "size": 34651456,
+          "digest": "sha256:2ae7fa862f56f95522ffd76fa3879955ed56a414db2b1700ebb435dc6af78cfc",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.018.gz",
+          "size": 57171991,
+          "digest": "sha256:b3126a717dc6c3fdd7265396fb1bca2b89b09f15da8286a4bae2dfac803672e4",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.019.gz",
+          "size": 55403220,
+          "digest": "sha256:d31f83efc1b756e5c934a56c96b7101538573b59cd0bbdd4b2d6a900071a6dc7",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.020.gz",
+          "size": 16645276,
+          "digest": "sha256:61128541e58c10d57ebe3cc8151efba4217089de46fac60f757bfd1e40485442",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.ways.000.gz",
+          "size": 23473984,
+          "digest": "sha256:f41f95be70e4b4dc91c5a68e37be67c3714123f5a921d5811336b6a06a852307",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmcore.ways.001.gz",
+          "size": 4330034,
+          "digest": "sha256:df498f16da1f05cc4e5a67e1108d847e05b8ca8ccc4475fd097f5c5acb623d13",
+          "state": "uploaded"
+        }
+      ],
+      "error": null,
+      "source": "https://api.github.com/repos/phuk-prog/Drivemate-map/releases/tags/routing-core-5-20261202T105716Z-7d3fb1d7c0d7"
+    },
+    {
+      "kind": "overview_map",
+      "repo": "phuk-prog/Drivemate-map",
+      "tag": "map-packs-20261204",
+      "found": true,
+      "published": "2026-12-04T14:03:47Z",
+      "assets": [
+        {
+          "name": "east-midlands.pmtiles",
+          "size": 207344703,
+          "digest": "sha256:3342a5614a91bd1a46a4581d00962e7ad399a4d0c22a176113c889ccfdc6593e",
+          "state": "uploaded"
+        },
+        {
+          "name": "east-of-england.pmtiles",
+          "size": 321745600,
+          "digest": "sha256:a09af7b6355b241e53bba58b9098429608f6eccdc9e169b2e6fee55f5fb76b8d",
+          "state": "uploaded"
+        },
+        {
+          "name": "london.pmtiles",
+          "size": 127785259,
+          "digest": "sha256:9e1de803a560ed5a3d3e946b13b395cbce7faf58677637cfa4b16930a083b301",
+          "state": "uploaded"
+        },
+        {
+          "name": "map-packs.json",
+          "size": 5988,
+          "digest": "sha256:e1da274c1bd415cce68b3f1fc7734dc729aa5d6c036dc2caa3eec7053b1812d6",
+          "state": "uploaded"
+        },
+        {
+          "name": "north-east-england.pmtiles",
+          "size": 88814536,
+          "digest": "sha256:1d1894f76d66d66c6d0e774f5dc59b3d6e419a8bd6af03588c154ebfb831579f",
+          "state": "uploaded"
+        },
+        {
+          "name": "north-west-england.pmtiles",
+          "size": 244493538,
+          "digest": "sha256:7efaf491f94f8e320db6571e818ca62c8615dfcb194b531ce41289cf49508cd3",
+          "state": "uploaded"
+        },
+        {
+          "name": "northern-ireland.pmtiles",
+          "size": 76278538,
+          "digest": "sha256:ced84e44fbb5fd1fa0092a83ce474d5c9760b6d78eb47ac82aa9a402fc2c2dd8",
+          "state": "uploaded"
+        },
+        {
+          "name": "scotland.pmtiles",
+          "size": 419511659,
+          "digest": "sha256:601aa4eddadcbaa36af5b8c258959c3e32d471a8268c193650147614664325b5",
+          "state": "uploaded"
+        },
+        {
+          "name": "south-east-england.pmtiles",
+          "size": 373294755,
+          "digest": "sha256:2e143f68ae6441004e7ce91877ddade73373ea080ade9a88fdddd5bae6cc296e",
+          "state": "uploaded"
+        },
+        {
+          "name": "south-west-england.pmtiles",
+          "size": 329414223,
+          "digest": "sha256:ab19594931565ad25cf09c73b89a179b081650e325bc3215d6281f2511172a29",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk-base.pmtiles",
+          "size": 73837579,
+          "digest": "sha256:5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a",
+          "state": "uploaded"
+        },
+        {
+          "name": "wales.pmtiles",
+          "size": 221408145,
+          "digest": "sha256:2fdb4d1d01221c64be76ef4564e8fb8cc8227df91e3242a0fe62f60bc268f2cb",
+          "state": "uploaded"
+        },
+        {
+          "name": "west-midlands.pmtiles",
+          "size": 236914214,
+          "digest": "sha256:bb2358d599837d8bf83181dbb0d236f38bf3eaf3d2bfbd5795ca6ec478e50851",
+          "state": "uploaded"
+        },
+        {
+          "name": "yorkshire-humber.pmtiles",
+          "size": 293440460,
+          "digest": "sha256:bbef84adb256130855e39d7b2da221082075e691003476d10e7ad4d02ab740f3",
+          "state": "uploaded"
+        }
+      ],
+      "error": null,
+      "source": "https://api.github.com/repos/phuk-prog/Drivemate-map/releases/tags/map-packs-20261204"
+    },
+    {
+      "kind": "search",
+      "repo": "phuk-prog/drivemate-app",
+      "tag": "search-uk-20261225T230928Z",
+      "found": true,
+      "published": "2026-12-25T23:09:48Z",
+      "assets": [
+        {
+          "name": "search.json",
+          "size": 464,
+          "digest": "sha256:9a924c69b337f87b255c0f4f944e1ff0dbd7a8d631db656feaca7bdac520e996",
+          "state": "uploaded"
+        },
+        {
+          "name": "uk.dmsearch.gz",
+          "size": 74123220,
+          "digest": "sha256:8e9f7fc3746ddf7d9d69240ca768440286729e3acef3dac61c1f384913cac274",
+          "state": "uploaded"
+        }
+      ],
+      "error": null,
+      "source": "https://api.github.com/repos/phuk-prog/drivemate-app/releases/tags/search-uk-20261225T230928Z"
+    }
+  ]
+}
