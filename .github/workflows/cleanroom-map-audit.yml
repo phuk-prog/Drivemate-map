@@ -1,0 +1,71 @@
+name: DriveMate clean-room 03 map
+on:
+  push:
+    branches: [audit/clean-room-audit]
+    paths:
+      - 'audit-cleanroom/**'
+      - '.github/workflows/cleanroom-map-audit.yml'
+      - 'tools/**'
+      - 'tiles/**'
+      - 'release-pins.txt'
+      - 'MANIFEST.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cleanroom-map-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  metadata:
+    name: 03.01 — published metadata and new evaluator validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 -m unittest discover -s audit-cleanroom -p test_map_metadata.py -v 2>&1 | tee evidence/metadata-tests.txt
+          python3 -m unittest discover -s audit-cleanroom/ci -p test_release_bytes.py -v 2>&1 | tee evidence/byte-evaluator-tests.txt
+          python3 audit-cleanroom/map_metadata.py audit-cleanroom/release-metadata-snapshot.json > evidence/metadata-result.json
+          python3 audit-cleanroom/ci/verify_release_bytes.py audit-cleanroom/release-metadata-snapshot.json --shards 6 > evidence/shard-plan.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: 03-01-map-metadata-${{ github.sha }}
+          path: evidence/
+          retention-days: 14
+  bytes:
+    name: 03.02 / 03.03 — actual release bytes shard ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+            echo "source=$(git rev-parse HEAD)"
+            echo "workflow=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT shard=$SHARD"
+            python3 --version
+            sha256sum audit-cleanroom/release-metadata-snapshot.json
+          } > evidence/provenance.txt
+          python3 audit-cleanroom/ci/verify_release_bytes.py audit-cleanroom/release-metadata-snapshot.json \
+            --shards 6 --shard "$SHARD" --output evidence/byte-results.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: 03-02-map-bytes-${{ matrix.shard }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 14

@@ -1,0 +1,78 @@
+[
+  {
+    "shard": 0,
+    "bytes": 654849034,
+    "assets": [
+      "overview_map/scotland.pmtiles",
+      "overview_map/northern-ireland.pmtiles",
+      "routing_core/uk.dmcore.019.gz",
+      "routing_core/uk.dmcore.002.gz",
+      "routing_core/uk.dmcore.010.gz",
+      "routing_core/uk.dmcore.ways.000.gz"
+    ]
+  },
+  {
+    "shard": 1,
+    "bytes": 651357611,
+    "assets": [
+      "overview_map/south-east-england.pmtiles",
+      "overview_map/north-east-england.pmtiles",
+      "overview_map/uk-base.pmtiles",
+      "routing_core/uk.dmcore.003.gz",
+      "routing_core/uk.dmcore.015.gz",
+      "routing_core/uk.dmcore.007.gz",
+      "overview_map/map-packs.json",
+      "routing_core/routing-core.json",
+      "search/search.json"
+    ]
+  },
+  {
+    "shard": 2,
+    "bytes": 665878338,
+    "assets": [
+      "overview_map/south-west-england.pmtiles",
+      "overview_map/london.pmtiles",
+      "search/uk.dmsearch.gz",
+      "routing_core/uk.dmcore.006.gz",
+      "routing_core/uk.dmcore.014.gz",
+      "routing_core/uk.dmcore.009.gz",
+      "routing_core/uk.dmcore.020.gz"
+    ]
+  },
+  {
+    "shard": 3,
+    "bytes": 655245165,
+    "assets": [
+      "overview_map/east-of-england.pmtiles",
+      "overview_map/east-midlands.pmtiles",
+      "routing_core/uk.dmcore.001.gz",
+      "routing_core/uk.dmcore.016.gz",
+      "routing_core/uk.dmcore.017.gz",
+      "routing_core/uk.dmcore.ways.001.gz"
+    ]
+  },
+  {
+    "shard": 4,
+    "bytes": 668303408,
+    "assets": [
+      "overview_map/yorkshire-humber.pmtiles",
+      "overview_map/wales.pmtiles",
+      "routing_core/uk.dmcore.000.gz",
+      "routing_core/uk.dmcore.005.gz",
+      "routing_core/uk.dmcore.011.gz",
+      "routing_core/uk.dmcore.008.gz"
+    ]
+  },
+  {
+    "shard": 5,
+    "bytes": 652416628,
+    "assets": [
+      "overview_map/north-west-england.pmtiles",
+      "overview_map/west-midlands.pmtiles",
+      "routing_core/uk.dmcore.018.gz",
+      "routing_core/uk.dmcore.004.gz",
+      "routing_core/uk.dmcore.012.gz",
+      "routing_core/uk.dmcore.013.gz"
+    ]
+  }
+]
