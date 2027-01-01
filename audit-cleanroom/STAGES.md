@@ -1,11 +1,5 @@
-# DriveMate map — shared numbered register
+# DriveMate map — sequential audit register (v3)
 
-The canonical [app audit stage register](https://github.com/phuk-prog/drivemate-app/blob/audit/clean-room-audit/audit-cleanroom/STAGES.md) applies to both repositories. Map work has equal product status, and no existing data, layer, tool, workflow or feature may be removed without explicit owner approval. Preserve legacy tests but do not use their inputs/expectations/results in the fresh audit.
-
-Current scope:
-- 03.01 metadata: initial 36 PASS, 3 BLOCKED (metadata only).
-- 03.02 release bytes: new independent streaming audit sharded by artifact bytes. Verify actual size/SHA-256, gzip integrity, raw search pin, report per asset; downloads from frozen public release pins only. All runner results initially unverified.
-- 03.03 PMTiles v3 magic/version and bounded section offsets: first forensic checks only; not proof of rendered features.
-- 03.04 region coverage, tile seams, labels; 03.05 routing topology and independently sourced lawful rules; 03.06 update/offline/recovery; 04/05/07 app integration, 11 comparable engine and UX evidence.
-- ID examples: DM-03.02-routing_core-uk.dmcore.000.gz, F-03.02-0001, EX-03.02-0001-A. Preserve identity when sharding changes.
-- Every fix requires unchanged independent before/after corpus, actual outputs, pinned source/data, new protective cases, and honest BLOCKED findings. Visual redesigns need owner-visible current/proposed render and safety rationale before adoption; removal approval remains mandatory.
+The app repo's [canonical sequential stage register](https://github.com/phuk-prog/drivemate-app/blob/audit/clean-room-audit/audit-cleanroom/STAGES.md) and [machine-readable stage state](https://github.com/phuk-prog/drivemate-app/blob/audit/clean-room-audit/audit-control/stage-state.json) apply across both DriveMate repositories. **One active stage at a time, in order.** Parallelize tests only within it. S01 foundation and emulator qualification is active. Map product work belongs to S02 and is LOCKED until S01 is formally completed. No map run until an explicit S02 request is validated against canonical active stage. Later map/routing/display interactions are verified in their respective sequential stages.
+ 
+Past clean-room byte results are preserved as preliminary, including [run 53138689947](https://github.com/phuk-prog/Drivemate-map/actions/runs/53138689947) and its durable artifact reconciliation. They are not a declaration of S02 completion or road correctness. The earlier execution register is retained in `archive/STAGES-v2-preliminary.md`. All substantive MAP_WORKSTREAM.md scope remains; the v3 stage register controls timing. S02: provenance and actual bytes, full data/format/index checks, independently sourced topology/coverage/road attributes, offline/update/rollback; then S03 routing, S04 GPS, S05 end-to-end, S06 map UI, S07 remaining data features and S08–S09 robustness/final checks. Do not reuse historic suites or remove anything without explicit approval. Preserve new and old test evidence, including failed runs.

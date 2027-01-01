@@ -1,23 +1,54 @@
-name: DriveMate clean-room 03 map
+name: DriveMate sequential audit (map)
 on:
   push:
     branches: [audit/clean-room-audit]
     paths:
-      - 'audit-cleanroom/**'
-      - '.github/workflows/cleanroom-map-audit.yml'
-      - 'tools/**'
-      - 'tiles/**'
-      - 'release-pins.txt'
-      - 'MANIFEST.json'
+      - 'audit-control/run-request.json'
   workflow_dispatch:
+    inputs:
+      stage:
+        description: Current canonical stage ID (map product audit S02)
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
   group: cleanroom-map-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  gate:
+    name: Sequential authorization — canonical app state
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      stage: ${{ steps.authorize.outputs.stage }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: phuk-prog/drivemate-app
+          ref: audit/clean-room-audit
+          path: canonical-app
+          sparse-checkout: audit-control
+          persist-credentials: false
+      - id: authorize
+        env:
+          INPUT_STAGE: ${{ inputs.stage }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            stage="$(python3 canonical-app/audit-control/authorize_stage.py --state canonical-app/audit-control/stage-state.json --stage "$INPUT_STAGE" --allowed S02)"
+          else
+            stage="$(python3 canonical-app/audit-control/authorize_stage.py --state canonical-app/audit-control/stage-state.json --request audit-control/run-request.json --allowed S02)"
+          fi
+          echo "canonical_app_sha=$(git -C canonical-app rev-parse HEAD)"
+          echo "stage=$stage" >> "$GITHUB_OUTPUT"
   metadata:
-    name: 03.01 — published metadata and new evaluator validation
+    needs: gate
+    if: needs.gate.outputs.stage == 'S02'
+    name: S02.01 — published metadata and new evaluator validation
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -38,7 +69,9 @@ jobs:
           path: evidence/
           retention-days: 14
   bytes:
-    name: 03.02 / 03.03 — actual release bytes shard ${{ matrix.shard }}
+    needs: gate
+    if: needs.gate.outputs.stage == 'S02'
+    name: S02.01 / S02.02 — actual release bytes shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
