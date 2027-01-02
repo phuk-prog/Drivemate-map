@@ -89,6 +89,8 @@ def spans(condition):
     text = re.sub(r"[a-z]+", lambda m: LONG_DAYS.get(m[0], m[0]), text)
     text = re.sub(r"\s*-\s*", "-", text)
     text = re.sub(r"\s*,\s*", ",", text)
+    if not re.search("|".join(MONTHS) + r"|\d{4}", text):  # "mo-sa 6-18" (with a month it would be a day of it)
+        text = re.sub(r"(?<=[a-z] )(\d{1,2})-(\d{1,2})(?![\d:])", r"\1:00-\2:00", text)
     out, not_ph = [], False
     for rule in text.split(";"):
         rule = rule.strip()
@@ -252,7 +254,12 @@ def main(pbf, map_repo, core_path, out):
                     was = h or ([], [], False)
                     h = (was[0], was[1], was[2]) if way_on[c[0][0]] == d else (sorted(set(was[0] + t)), was[1], False)
                 if h is None:
-                    continue
+                    if not base:
+                        continue
+                    # Times that are not understood ("no @ 2026 Oct 2-2027 Jan 25"): shut at all times, as it is in the core. But it is
+                    # there to be seen: a driver who counts the ways out of a roundabout counts it too.
+                    h = (["127;0-1440"], [], False)
+                    stats["times not understood: always shut"] += 1
                 hours[d] = h
             if not shut_now:
                 return
