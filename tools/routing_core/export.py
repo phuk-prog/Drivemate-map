@@ -112,6 +112,87 @@ def beside(position, places, metres=200):
     return any(math.hypot((a - lat) * 111200, (b - lon) * across) <= metres for a, b in places)
 
 
+def corrections(path=Path(__file__).with_name("corrections.tsv")):
+    """{way: [(tag, what it says now, what it should say)]}"""
+    found = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            way, tag, now, right = line.split("\t")[:4]
+            found.setdefault(int(way), []).append((tag, now, right))
+    return found
+
+
+def corrected(tags, mends):
+    """The tags of a road put right, but only where the map still says what was wrong."""
+    for tag, now, right in mends:
+        if tags.get(tag, "") == now:
+            tags[tag] = right
+    return tags
+
+
+FAST = ("50 mph", "60 mph", "70 mph")
+MAIN = ("motorway", "trunk", "primary")
+
+
+def taken_out_of_use(tags):
+    """One side of a main road that is closed for works. The map keeps its number and its old limit."""
+    return bool(tags.get("ref")) and tags.get("maxspeed") in FAST and (
+        tags.get("highway") == "construction" or (tags.get("highway") in MAIN and tags.get("access") == "no"))
+
+
+def metres_off(p, a, b):
+    """From a (lat, lon) to the line between two others."""
+    across = math.cos(math.radians(p[0]))
+    ax, ay, bx, by = (a[1] - p[1]) * across, a[0] - p[0], (b[1] - p[1]) * across, b[0] - p[0]
+    dx, dy = bx - ax, by - ay
+    length = dx * dx + dy * dy
+    f = 0 if length == 0 else max(0, min(1, -(ax * dx + ay * dy) / length))
+    return math.hypot(ax + f * dx, ay + f * dy) * 111320
+
+
+class Roadworks:
+    """Where a side of a main road is closed, the other takes both directions past it, at 40 or 50: but the map goes on giving the
+    usual 70 (the A5 at Hints for three years). No limit is shown there: nobody knows it but the signs."""
+
+    def __init__(self):
+        self.shut, self.open = {}, {}
+
+    @staticmethod
+    def square(p):
+        return round(p[0] * 500), round(p[1] * 300)
+
+    def way(self, number, tags, points):
+        """Every road, with its points as (lat, lon)."""
+        if taken_out_of_use(tags):
+            for a, b in zip(points, points[1:]):
+                steps = max(1, int(metres_off(a, b, b) / 100))
+                for k in range(steps + 1):
+                    at = (a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps)
+                    self.shut.setdefault(self.square(at), set()).add((tags["ref"], a, b))
+        elif tags.get("ref") and tags.get("maxspeed") in FAST and tags.get("highway", "").removesuffix("_link") in MAIN:
+            self.open[number] = (set(tags["ref"].split(";")), points)
+
+    def past(self):
+        """The open roads that run beside a closed side of the same road for at least half their length."""
+        found = set()
+        for number, (refs, points) in self.open.items():
+            near = 0
+            for a, b in zip(points, points[1:]):
+                mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                x, y = self.square(mid)
+                near += any(ref in refs and metres_off(mid, c, d) < 40
+                            for i in (-1, 0, 1) for j in (-1, 0, 1) for ref, c, d in self.shut.get((x + i, y + j), ()))
+            if near and near * 2 >= len(points) - 1:
+                found.add(number)
+        return found
+
+
+def temporary(tags):
+    """A road that is only there while another is being built, by the mapper's own note."""
+    note = tags.get("note", "").lower()
+    return "temporary" in note and "construction" in note
+
+
 def snow_gate(tags):
     return tags.get("type") == "snow" or tags.get("note", "").strip().lower() == "snow gate"
 
@@ -274,6 +355,8 @@ def main(pbf, map_repo, out, extras=None):
     piers = []      # the ends of the car ferries
     ferry_times = []   # (way, how many times longer the real crossing takes than the builder's 10 km/h)
 
+    mends, works = corrections(), Roadworks()
+
     today = datetime.date.today().timetuple()[:3]
 
     class Relations(osmium.SimpleHandler):
@@ -316,6 +399,8 @@ def main(pbf, map_repo, out, extras=None):
                 builder.node(n.id, n.location.lat, n.location.lon, dict(n.tags))
 
         def way(self, w):
+            if w.tags.get("highway") == "construction" and taken_out_of_use(w.tags):
+                works.way(w.id, dict(w.tags), [(n.location.lat, n.location.lon) for n in w.nodes if n.location.valid()])
             if w.tags.get("highway") not in roads.DRIVABLE and w.tags.get("route") != "ferry" \
                     and not public_track(w.tags):
                 return
@@ -323,7 +408,8 @@ def main(pbf, map_repo, out, extras=None):
                 refs = [(n.ref, n.location.lat, n.location.lon) for n in w.nodes]
             except (ValueError, RuntimeError):
                 return
-            tags = dict(w.tags)
+            tags = corrected(dict(w.tags), mends.get(w.id, ()))
+            works.way(w.id, tags, [(lat, lon) for _, lat, lon in refs])
             # As the road packs (DmTileEngine.junctionDetails): the last point of each motorway carriageway and its
             # lane count, which tells a merge from a lane gain where a slip road joins.
             if tags.get("highway") == "motorway" and len(refs) > 1:
@@ -351,6 +437,8 @@ def main(pbf, map_repo, out, extras=None):
             if tags.get("ref"):
                 road_numbers[w.id] = tags["ref"]
             way_tags[w.id] = guidance(tags)
+            if temporary(tags):
+                way_tags[w.id].pop("maxspeed", None)
             if public_track(w.tags):   # 15 mph is our guess at its pace, never a limit to show
                 way_tags[w.id].pop("maxspeed")
                 if w.tags.get("maxspeed"):
@@ -481,6 +569,10 @@ def main(pbf, map_repo, out, extras=None):
     builder.db.executemany("INSERT INTO rings VALUES (?,?)", rings.items())
     builder.db.execute("CREATE TABLE refs(way INTEGER PRIMARY KEY, ref TEXT)")
     builder.db.executemany("INSERT INTO refs VALUES (?,?)", road_numbers.items())
+    past = works.past()
+    for number in past:
+        way_tags.get(number, {}).pop("maxspeed", None)
+    print("no speed limit shown past roadworks:", len(past), "roads")
     print(builder.finish("uk-core", "0" * 64))
     digest = hashlib.sha256()
     with open(pbf, "rb") as source:

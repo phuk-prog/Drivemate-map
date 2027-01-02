@@ -1,0 +1,6 @@
+# Mistakes in OpenStreetMap that matter to a driver, put right until they are mended there. Tab-separated:
+# way, tag, what it says now (left alone once that changes), what it should say, where that was seen.
+26186965	oneway	no	yes	Spital Road, Blyth (A634 to the A1 south): National Highways has it one-way; no-entry signs at its far end, Street View March 2025
+26186967	oneway	no	yes	the same road, its second half
+1551158323	junction		roundabout	B765 at Robroyston: a closed clockwise ring, new in August 2026, without its tag
+1551158325	oneway	yes	-1	B765 at Robroyston: the way off that ring to the south, drawn as a way on to it (against the traffic of it)

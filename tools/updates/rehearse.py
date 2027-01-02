@@ -14,9 +14,31 @@ import sys
 from pathlib import Path
 
 
+def map_put_right():
+    """Corrections to the map, and no speed limit where one side of a road takes both directions past the other (A5 at Hints)."""
+    import export
+
+    assert export.corrected({"oneway": "no"}, [("oneway", "no", "yes")]) == {"oneway": "yes"}
+    assert export.corrected({"oneway": "-1"}, [("oneway", "no", "yes")]) == {"oneway": "-1"}   # mended there since
+    assert export.corrected({}, [("junction", "", "roundabout")]) == {"junction": "roundabout"}
+    for way, mends in export.corrections().items():
+        assert way > 0 and all(right and right != now for _, now, right in mends)
+    a5 = {"highway": "trunk", "ref": "A5", "maxspeed": "70 mph"}
+    line = [(52.6340, -1.7820), (52.6345, -1.7840), (52.6350, -1.7860)]
+    works = export.Roadworks()
+    works.way(1, {**a5, "highway": "construction"}, line)
+    works.way(2, a5, [(lat + 0.0002, lon) for lat, lon in line])                    # the other side: 20 m off
+    works.way(3, {**a5, "ref": "A38"}, [(lat + 0.0002, lon) for lat, lon in line])  # another road
+    works.way(4, a5, [(lat + 0.002, lon) for lat, lon in line])                     # the same road, further on
+    works.way(5, {**a5, "access": "no"}, [(51.0, -1.0), (51.001, -1.0)])
+    assert works.past() == {2}
+    assert export.temporary({"note": "Maintain a temporary trunk link until construction is complete."})
+
+
 def parts(folder):
     road_rules(Path(folder).resolve().parent)
     road_times()
+    map_put_right()
     on_foot()
     how_high()
     sys.path.insert(0, folder)
